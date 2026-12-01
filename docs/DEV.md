@@ -50,7 +50,7 @@ src/
   camera/            spring-damped chase camera (sway, speed FOV, portrait framing)
   fx/                carve ribbon, snow puffs, wind streaks
   input/             keyboard + touch
-  ui/                HUD, start screen, best-distance storage
+  ui/                HUD, start screen, settings panel, storage (best + settings)
 ```
 
 **Module contract.** Every visual module is a class with `constructor(scene, ...)`,
@@ -126,6 +126,14 @@ orientation lock on first tap, horizontal FOV cap for wide screens. Checked in a
 emulated 375x812 portrait phone (prompt shown, ride paused, tap dropped) and an
 844x390 landscape phone (hFOV 92°, title fits, 41 draw calls, ~104k triangles).
 Not verifiable in the emulator: the Android fullscreen/lock path and iOS behaviour.
+
+### Session 2 (2026-12-01): settings
+- Gear button on the title screen (only between rides, never mid-run) opens a
+  Settings panel with "Show distance" and "Show speed" switches. Stored in
+  localStorage under `cloudcarver.settings`; missing keys fall back to defaults.
+- While the panel is open the game ignores Space / taps, and focus sits on "Done", so
+  Space closes the panel rather than flipping a switch or starting the ride.
+- Hidden HUD items use `visibility: hidden`, so the other item keeps its corner.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to

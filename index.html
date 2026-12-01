@@ -18,7 +18,7 @@
     <canvas id="game" tabindex="0"></canvas>
 
     <div id="hud" class="hidden">
-      <div>
+      <div id="hud-left">
         <div id="hud-dist">0 m</div>
         <div id="hud-best"></div>
       </div>
@@ -27,12 +27,33 @@
     <div id="hud-fps"></div>
 
     <div id="title" class="screen">
+      <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.8 1.7 1l.4 2.6h4l.4-2.6c.6-.2 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+      </button>
       <div class="panel">
         <h1 class="logo">Cloud<span>carver</span></h1>
         <div class="tag">An endless, calm ride</div>
         <div id="title-best" class="sub"></div>
         <div class="cta" data-hint data-keys="Press Space to ride" data-touch="Tap to ride"></div>
         <div class="hint" data-hint data-keys="A / D or ← → to carve · Space to ollie" data-touch="Drag to carve · Tap to ollie"></div>
+      </div>
+    </div>
+
+    <!-- Settings: opened from the gear on the title screen only (never mid-ride). -->
+    <div id="settings" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="settings-h">
+      <div class="panel settings-card">
+        <h2 id="settings-h">Settings</h2>
+        <label class="toggle">
+          <span>Show distance</span>
+          <input type="checkbox" role="switch" data-setting="showDistance" />
+          <i aria-hidden="true"></i>
+        </label>
+        <label class="toggle">
+          <span>Show speed</span>
+          <input type="checkbox" role="switch" data-setting="showSpeed" />
+          <i aria-hidden="true"></i>
+        </label>
+        <button id="settings-done" class="pill-btn" type="button">Done</button>
       </div>
     </div>
 

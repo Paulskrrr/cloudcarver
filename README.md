@@ -18,6 +18,10 @@ prompt to turn it sideways and pauses the ride.
 | Steer / carve     | `A` / `D` or `←` / `→`  | Drag left/right anywhere (relative to touch start) |
 | Ollie             | `Space`                 | Short tap                                     |
 | Start             | `Space`                 | Short tap                                     |
+| Settings          | Gear on the start screen | Gear on the start screen                     |
+
+Settings (show/hide distance and speed) are only reachable from the start screen,
+between rides.
 
 ## Run
 

@@ -17,6 +17,7 @@ import { CarveTrail } from './fx/carveTrail.js';
 import { SnowPuffs } from './fx/snowPuffs.js';
 import { WindStreaks } from './fx/windStreaks.js';
 import { Hud } from './ui/hud.js';
+import { Settings } from './ui/settings.js';
 import { loadBest, saveBest } from './ui/storage.js';
 import { randomSeed } from './core/rng.js';
 import { CAMERA } from './config.js';
@@ -50,6 +51,7 @@ export class Game {
     this.visuals = [this.lighting, this.rider, this.trim, this.trail, this.puffs, this.streaks];
 
     this.hud = new Hud();
+    this.settings = new Settings((s) => this.hud.applySettings(s));
     this.best = loadBest();
     this.mode = 'title';
     this.saveTimer = 0;
@@ -78,7 +80,8 @@ export class Game {
     const player = this.player;
 
     if (this.mode === 'title') {
-      if (action) this.start();
+      // An open settings panel swallows Space / taps, so a toggle never starts the ride.
+      if (action && !this.settings.open) this.start();
     } else {
       player.update(dt, { steer: input.steer, action });
       this.saveTimer += dt;

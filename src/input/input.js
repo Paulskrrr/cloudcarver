@@ -26,6 +26,8 @@ export class Input {
     this.touchSteer = 0;
 
     this.onKeyDown = (e) => {
+      // Let buttons and switches (settings) handle their own keys.
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
       if (LEFT.has(e.code)) this.left = true;
       else if (RIGHT.has(e.code)) this.right = true;
       else if (e.code === 'Space') {

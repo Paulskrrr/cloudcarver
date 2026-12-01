@@ -3,6 +3,7 @@ export class Hud {
   constructor() {
     const $ = (id) => document.getElementById(id);
     this.hud = $('hud');
+    this.left = $('hud-left'); // distance + best
     this.dist = $('hud-dist');
     this.speed = $('hud-speed');
     this.bestEl = $('hud-best');
@@ -43,6 +44,12 @@ export class Hud {
       this.bestEl.textContent = best > 0 ? `best ${best} m` : '';
       this.lastBest = best;
     }
+  }
+
+  /** Show or hide the distance group and the speed readout (from Settings). */
+  applySettings({ showDistance, showSpeed }) {
+    this.left.classList.toggle('invisible', !showDistance);
+    this.speed.classList.toggle('invisible', !showSpeed);
   }
 
   setFps(text) {
