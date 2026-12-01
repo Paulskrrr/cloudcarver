@@ -95,7 +95,7 @@ export class RideState {
       p.pos.y = yBall;
       const pop = this.kickerPop(kw);
       p.vel.set(vx, vyGround - g * dt + pop, vz);
-      p.setState('air', { ollie: false, hang: pop > 0 });
+      p.setState('air', { ollie: false, hang: pop > 0, kicker: kw });
       return;
     }
     p.pos.y = hNew;

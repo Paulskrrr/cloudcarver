@@ -25,7 +25,7 @@ export class AirState {
     this.p.airTime = 0;
     this.p.airPeak = 0;
     this.announced = false;
-    if (this.ollie) this.p.maybeTrick(arg.kicker || 0); // after the hang flag: the prediction uses it
+    this.p.maybeTrick(arg.kicker || 0); // every jump, pressed or launched off a lip // after the hang flag: the prediction uses it
   }
 
   step(dt, steer) {

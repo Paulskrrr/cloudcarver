@@ -114,6 +114,46 @@ function trickPose(name, u, o) {
       o.tuck = 0.45;
       o.arms = 0.7;
       break;
+    case 'frontflip':
+      o.bodyAxis = Z;
+      o.body = -TAU * turn;
+      o.tuck = 0.8;
+      o.reach = 0.9;
+      break;
+    case 'backspin':
+      o.bodyAxis = Y;
+      o.body = TAU * turn;
+      o.tuck = 0.45;
+      o.arms = 0.7;
+      break;
+    case 'spin720':
+      o.bodyAxis = Y;
+      o.body = -2 * TAU * turn;
+      o.tuck = 0.55;
+      o.arms = 0.8;
+      break;
+    case 'indy':
+      // Knees up, hands down to the board, held through the middle of the air.
+      o.board = 1;
+      o.boardAxisA = Z;
+      o.boardAngleA = 0.3 * Math.sin(Math.PI * smoothstep(0, 1, u));
+      o.boardAngleB = 0;
+      o.tuck = 0.95;
+      o.lift = 0.12;
+      o.drop = 0.04;
+      o.reach = 0.9;
+      break;
+    case 'superman':
+      // Board kicked out behind the rider, arms thrown wide.
+      o.board = 1;
+      o.boardAxisA = X;
+      o.boardAngleA = 1.0 * Math.sin(Math.PI * smoothstep(0.04, 0.9, u));
+      o.boardAngleB = 0;
+      o.tuck = 0.15;
+      o.lift = 0.2;
+      o.drop = 0.3;
+      o.arms = 1.0;
+      break;
     case 'backflip':
       // About the board's long axis: rider facing +x, so +z turns the head backward.
       o.bodyAxis = Z;

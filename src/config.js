@@ -169,8 +169,8 @@ export const PHYS = {
 // some chance, the rider throws a trick that fits in it with landMargin s to spare.
 // Off a kicker the chance is much higher. Q pressed mid-trick waits for it to finish.
 export const TRICK = {
-  chanceFlat: 0.35, // per ollie on open snow whose air fits a trick
-  chanceKicker: 0.85, // per ollie off a kicker lip (kickerWeight > kickerAt)
+  chanceFlat: 0.92, // per jump on open snow whose air fits a trick (~75% of all jumps overall)
+  chanceKicker: 1, // per jump off a kicker lip (kickerWeight > kickerAt)
   kickerAt: 0.4,
   landMargin: 0.2, // s between the end of the trick and the landing (predicted)
   // dur: s (quick); minPeak: m above the snow the air must reach; weight: pick odds.
@@ -182,6 +182,11 @@ export const TRICK = {
     { name: 'treflip', dur: 0.58, minPeak: 1.4, weight: 0.9 }, // 360 flip
     { name: 'spin360', dur: 0.68, minPeak: 2.2, weight: 1.2 }, // frontside 360
     { name: 'backflip', dur: 0.72, minPeak: 2.6, weight: 1.3 },
+    { name: 'frontflip', dur: 0.72, minPeak: 2.6, weight: 1.1 }, // forward flip
+    { name: 'backspin', dur: 0.68, minPeak: 2.2, weight: 1.1 }, // backside 360 (the other way round)
+    { name: 'spin720', dur: 0.95, minPeak: 3.6, weight: 0.8 }, // two full turns: big air only
+    { name: 'indy', dur: 0.55, minPeak: 1.3, weight: 1.3 }, // tuck and grab the board, held
+    { name: 'superman', dur: 0.6, minPeak: 1.6, weight: 1.0 }, // board kicked out behind, arms wide
   ],
 };
 

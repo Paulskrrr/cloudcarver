@@ -24,7 +24,7 @@ const mats = { tree: mat, rock: mat };
 const pct = (a, q) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length * q))] : 0);
 
 function ride(pilot) {
-  const st = { airs: 0, bumps: 0, maxImpact: 0, maxAt: '', maxSpeed: 0, maxAir: 0, minSpeed: Infinity, minAt: '' };
+  const st = { airs: 0, bumps: 0, maxImpact: 0, maxAt: '', maxSpeed: 0, maxAir: 0, minSpeed: Infinity, minAt: '', tricks: 0, byTrick: {} };
   const impacts = [], cliff = [], ledge = [];
   let offTrack = 0, total = 0, stalls = 0, sumSpeed = 0, steps = 0;
   const sectionKm = {};
@@ -76,6 +76,10 @@ function ride(pilot) {
       if (Math.abs(p.pos.x - hf.centerX(d)) > WORLD.trackHalfWidth + 6) offTrack += dd;
       if (p.events.bumped && !touching) st.bumps++;
       touching = p.events.bumped;
+      if (p.events.trick) {
+        st.tricks++;
+        st.byTrick[p.events.trick] = (st.byTrick[p.events.trick] || 0) + 1;
+      }
       if (p.events.landed) {
         st.airs++;
         const im = p.events.landImpact;
@@ -99,6 +103,7 @@ function ride(pilot) {
   console.log(`[${pilot}] avg ${kmh(sumSpeed / steps)} km/h | slowest after start ${kmh(st.minSpeed)} km/h (${st.minAt}) | time under 11 km/h ${(stalls / 60).toFixed(1)} s`);
   console.log(`  off the track ${((100 * offTrack) / total).toFixed(0)}% of the distance | prop bumps ${st.bumps}`);
   console.log(`  airs ${st.airs} | longest ${st.maxAir.toFixed(2)} s | landing impact median ${pct(impacts, 0.5).toFixed(1)} p95 ${pct(impacts, 0.95).toFixed(1)} max ${st.maxImpact.toFixed(1)} m/s (${st.maxAt})`);
+  console.log(`  tricks ${st.tricks} of ${st.airs} airs (${((100 * st.tricks) / Math.max(1, st.airs)).toFixed(0)}%) | ${Object.entries(st.byTrick).map(([k, v]) => k + ' ' + v).join(', ')}`);
   console.log(`  cliff landings ${cliff.length} median ${pct(cliff, 0.5).toFixed(1)} max ${(cliff[cliff.length - 1] || 0).toFixed(1)} | ledge drops ${ledge.length} median ${pct(ledge, 0.5).toFixed(1)} max ${(ledge[ledge.length - 1] || 0).toFixed(1)} m/s`);
   return sectionKm;
 }
