@@ -39,16 +39,17 @@ src/
     heightfield.js   the slope as a pure function h(x, z) of a seed: section sequence
                      (slope, width, ground), gully, ridges, spines, cliffs, kickers,
                      rollers. Physics, meshes, props and camera all sample it.
-    terrain.js       ring buffer of chunk meshes bent along the centreline; colour
-                     from normal.y
-    obstacles.js     instanced pines + boulders, soft circle colliders
+    terrain.js       ring buffer of chunk meshes bent along the centreline; vertex
+                     colour from normal.y, ground type, curvature AO, corduroy
+    obstacles.js     instanced pines (3 variants, groves), shrubs, boulders,
+                     outcrops; soft circle colliders
   player/
     player.js        state machine + shared body; deflectOffProps()
     states/ride.js   slope gravity - drag - carve cost; launches when the ground
                      drops away faster than gravity
     states/air.js    ballistic; always lands
-  art/               palette, shared materials (+ Fresnel rim), sky, lighting,
-                     rider, prop geometry, kicker lip trim
+  art/               palette, shared materials (+ Fresnel rim), sky + distant
+                     ridgelines, lighting, rider, prop geometry, kicker lip trim
   camera/            spring-damped chase camera (sway, speed FOV, portrait framing)
   fx/                carve ribbon, snow puffs, wind streaks
   input/             keyboard + touch
@@ -136,13 +137,72 @@ steering) and `none` (never steers). It reports speeds, time under 11 km/h,
 off-track share, airs, landing impacts (cliff and ledge separately) and prop bumps,
 and scans every run for height steps with a second difference at e = 0.1 m.
 
+## Map graphics (terrain colour, props, horizon)
+
+All of it is vertex colour, geometry and two small shader tweaks: no textures, no
+post-processing. Physics and the heightfield shape are untouched; the only heightfield
+addition is a read-only accessor, `groundWeights(d, out)`.
+
+**Terrain colour** (`terrain.js`, per vertex at chunk build, no allocation):
+- Base: cream snow, periwinkle on steeper ground (§4 `normal.y`), slightly less in powder
+  (pillowy) and less on convex crests (they stay crisp white).
+- Track ribbon (from 2b, kept): `hf.trackWeight` -> `tgrid`; off-track snow is shaded
+  at least 0.5 toward periwinkle, so the track reads through the bends. All the other
+  terms add on top of that floor; keep the contrast if you rework colours.
+- Baked AO: curvature (Laplacian of the height grid, across at the row's own u and down
+  the rows) darkens hollows toward periwinkle: mogul troughs, ripple troughs, wall
+  creases, kicker transitions. Strength per ground (`aoK`): moguls most, powder least.
+- Groomed corduroy on the track: a sine of the offset from the track centre
+  (`x - hf.centerX(d)`), so the bands follow the zig-zag. Period = 4 column spacings
+  (desktop 3.5 m, mobile 7 m, ~one groomer pass) so it can't alias on the mesh. A faint
+  periwinkle tint plus a small sideways normal tilt (shading only), so they catch the
+  low sun. Fades out off the track, on kickers and with the ground blend.
+- Snow -> rock: a "scree" band (periwinkle pulled to slate) before the rock, a ragged
+  threshold (15 m value noise on `normal.y`), then terracotta / slate patches with soft
+  height strata (2.6 m) that fade out where one vertex step spans too much height to
+  resolve them (far walls are 5-7 m apart; unfaded strata alias into diagonal streaks).
+- Ground weights come from `hf.groundWeights(d)`, which follows the shape's section blend.
+
+**Fresnel rim** (`materials.js`): `pow(1 - N.V, 2.5)`, warm peach on sun-facing ground and
+cool lilac on the shadow side (from `directionalLights[0]`), faded out on dark albedo so
+rock stays matte. Program cache key `rim2`.
+
+**Props** (`art/props.js`, `world/obstacles.js`): one InstancedMesh per shape, fixed
+instance block per chunk slot, zero-scaled when unused. Every visible prop has a collider.
+- Pines, 3 variants (classic 3 tiers, tall 4 tiers, young 2 tiers), each a custom lathe:
+  bevelled lip, frosting that overhangs the foliage and droops in drips (per-column
+  random), then a domed cap. Mobile: 7 sides, no underside ring (~150-280 tris); desktop:
+  8 sides with the underside (~220-430).
+- Placement keeps 2b's three kinds at the same rates: pines on the track, rows lining
+  the track edges (the bend cue), and the rest over the valley. That last share now
+  grows in groves: 2-4 per chunk, kept 14 m+ off the track, tall pines in the middle,
+  young ones on the fringe, size falling off from the centre.
+- Shrubs: sage cushions with snow tops and bare twigs, on grove fringes and just
+  outside the track edges, never on the track. No shadows.
+- Boulders: displaced icosahedron (80 faces), flat-shaded, snow on up-facing faces,
+  per-face tone jitter, buried 42%. Placement as in 2b; boulders off the track seed
+  clusters (one satellite generation, never onto the track). Bigger on rocky ground.
+- Outcrops: a 3-piece terracotta crag (leaning block + two shoulders, 120 faces) on
+  rock-coloured bands and spines on the valley walls beyond the floor (never ledge
+  faces; `0.4 < normal.y < 0.76`), oriented with its leaning
+  face downhill, and up to 3 on a cliff face. Face crags must sit 1.5 m + slope below
+  the ground 4 m uphill, so nothing reaches into a flight path off the lip.
+- The rock material is now vertex-coloured (`materials.rock`, flat-shaded).
+
+**Distant ridgelines** (`art/ridges.js`): two rings of mountain silhouettes (far lilac,
+near periwinkle) parented to the sky dome, pinned to the far plane, unfogged and not
+tone mapped. Haze is by elevation (pure fog colour below ~-2°), so they rise out of the
+fogged end of the valley. Profiles are integer-frequency sine octaves (closed loop),
+calm on purpose (spec: no high-frequency noise). 1 draw call, 1k triangles.
+
 ## Art spec: implementation notes and deviations
 
 Implemented: palette and finishes (§2), shared materials with a Fresnel rim on the
 terrain (§2), 3-stop sky dome and `FogExp2` in the horizon colour (§3), the lighting
 rig with the spec's colours and intensities and a texel-snapped follow shadow (§3),
 terrain colour from `normal.y` with terracotta / slate-violet rock below 0.65 (§4),
-pines with rounded snow-cap "frosting", flat-shaded boulders (§4), coral kicker
+pines with thick drippy snow-cap "frosting", flat-shaded snow-capped boulders and
+terracotta outcrops (§4), distant pastel ridgelines in the fog (§3), coral kicker
 ramps with emissive cyan lip strips (§4), a toy-like capsule rider with glossy goggles
 and board base (§4), carve ribbon from the active edge, instanced icosahedron snow
 puffs that scale to 0, spring camera with carve sway and +8° speed FOV (§5).
@@ -249,6 +309,44 @@ d 1946 pinned the track autopilot for 15 min with their prop layout). Fixes:
 Verified on a copy of the map-graphics branch with its prop guard removed: the old
 physics reproduced the pin, the new one rides through at 50 km/h (all riders ≥ 50 km/h).
 
+### Session 2c (2026-12-01): map graphics uplift
+Terrain colour by ground type (corduroy, powder softness, mogul AO, rocky scree and
+strata), curvature AO, two-tone Fresnel rim, three pine variants in groves with thick
+frosting, shrubs, snow-capped boulder clusters, terracotta outcrops on rock bands and
+cliff faces, distant ridgelines. Details in "Map graphics" above.
+
+Rebased onto 2b (zig-zag track): colours keep 2b's track ribbon as a floor, corduroy
+follows the track, placement keeps 2b's track / lining / valley rates (groves take the
+valley share; young pines lining the track are grown to classic height so the rows
+still read as the bend cue).
+
+Perf, seed 7 at d 1750, same measuring script on 2b and 2c (`renderer.info` after one
+render incl. the shadow pass; chunk = median of 24 rebuilds incl. props, M-series Mac):
+
+| tier | draw calls | triangles | chunk build |
+|------|-----------:|----------:|------------:|
+| `?q=low` (844x390) 2b | 40 | 95k | 0.6 ms |
+| `?q=low` 2c | 48 | 131k | 0.9 ms |
+| `?q=high` (1280x720) 2b | 45 | 255k | 2.2 ms |
+| `?q=high` 2c | 53 | 381k | 2.3 ms |
+
++8 calls = 3 pine variants + boulders + outcrops (each also in the shadow pass) +
+shrubs (no shadow) + ridges. Triangle counts include zero-scaled instances and the
+shadow pass (every caster instance is drawn into the shadow map, inside its frustum or not).
+The +0.3 ms chunk build on low is mostly `_nearWall` (4 normals per prop, below).
+
+**Prop/wall pockets.** The first rebase run pinned the track autopilot for 15 minutes
+(seed 8, d 1946): ride.js glances the rider along a wall-steep face, into a pine at the
+face's foot, which pushes them back; contact with each flickers frame to frame, so
+`touchTime` keeps resetting and the wedge ghosting never fires. Props now keep off
+ground steeper than `PHYS.wallSlope` within ~2.5 m (`Obstacles._nearWall`). The physics
+hole is fixed too ("Session 2b fix" above: wall glances count toward the wedge timer);
+the guard stays because a pine growing out of a rock face's foot looks wrong anyway.
+
+`npm run sim` (12 x 2.5 km), 2b -> 2c: track rider slowest 54 -> 53 km/h, bumps
+135 -> 139; lazy 44 -> 50, none 51 -> 38 km/h (flat/powder; run-to-run layout noise);
+0 s under 11 km/h for every rider, 0 height steps. 12 x 6 km: no stalls either.
+
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
   `MeshStandardMaterial` + ACES (per the spec) makes every pixel more expensive.
@@ -274,6 +372,12 @@ physics reproduced the pin, the new one rides through at 50 km/h (all riders ≥
 5. **Wingsuit + parachute:** new states `wingsuit` (from `air` on action after N s)
    and `parachute` (from `wingsuit`), landing back into `ride`. Cliff bands exist now
    (`hf.nextCliff(d)` gives the lip); a wingsuit section would want a taller face.
-6. **Map polish:** rock-band terraces on gorge walls still show some vertex-colour
-   sawtooth. A graphics pass could add corduroy on the track, a lip highlight on
-   ledge edges and step tops (a "drop ahead" cue), and a per-ground tint.
+6. **Map polish:** (2c did track corduroy, per-ground tint, AO, props, ridgelines.)
+   Still open: a lip highlight on ledge edges and step tops (a "drop ahead" cue);
+   rock-band terraces on gorge walls still show some vertex-colour sawtooth, and the
+   far walls (5-7 m vertex spacing) smear snow/rock edges into wide bands.
+   Lit snow renders mid-grey (~#BBB) on screen: the spec's light intensities (hemi 0.9,
+   sun 1.4) look like pre-r155 values, and three's physically based units divide
+   diffuse by pi. Worth a lighting pass (exposure or intensities) with the art owner.
+   Pine shadows are drawn for every instance; a near-only caster pool would cut the
+   shadow pass if a phone needs it.

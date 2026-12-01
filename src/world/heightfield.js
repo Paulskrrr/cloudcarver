@@ -451,6 +451,24 @@ export class Heightfield {
   }
 
   /**
+   * Blend weights of each ground type at d (read-only, for colouring and props), in
+   * `out` indexed like WORLD.grounds (groomed, powder, moguls, rocky). Sums to 1 and
+   * follows the same smoothstep section blend as the shape, so tints fade with the ground.
+   */
+  groundWeights(d, out) {
+    const k = Math.floor(d / SC);
+    const t = d - k * SC;
+    const g0 = this.sGround[this._section(k - 1)];
+    const g1 = this.sGround[this._section(k)];
+    const x = t < SB ? t / SB : 1;
+    const w = x * x * (3 - 2 * x);
+    out.fill(0);
+    out[g0] += 1 - w;
+    out[g1] += w;
+    return out;
+  }
+
+  /**
    * Valley cross-section: a broad, nearly flat floor (half-width FLOOR * W), walls that
    * steepen, and a ridge far out. rock > 0 terraces the walls into bands.
    */

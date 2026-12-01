@@ -4,6 +4,7 @@
 // output the raw fog colour for distant terrain to dissolve into the sky seamlessly.
 import * as THREE from 'three';
 import { PALETTE, LIGHT } from './palette.js';
+import { buildRidges } from './ridges.js';
 
 const vert = /* glsl */ `
   varying vec3 vDir;
@@ -54,6 +55,9 @@ export class Sky {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -1;
     scene.add(this.mesh);
+    // Distant mountain silhouettes ride along with the dome.
+    this.ridges = buildRidges(radius);
+    this.mesh.add(this.ridges);
   }
 
   update(camera) {
@@ -64,5 +68,7 @@ export class Sky {
     this.mesh.removeFromParent();
     this.geometry.dispose();
     this.material.dispose();
+    this.ridges.geometry.dispose();
+    this.ridges.material.dispose();
   }
 }

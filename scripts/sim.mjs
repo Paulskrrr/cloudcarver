@@ -12,12 +12,13 @@ import { Heightfield } from '../src/world/heightfield.js';
 import { Obstacles } from '../src/world/obstacles.js';
 import { Player } from '../src/player/player.js';
 import { WORLD } from '../src/config.js';
+import { LOW } from '../src/quality.js';
 import { clamp } from '../src/core/math.js';
 
 const seeds = Number(process.argv[2] || 12);
 const meters = Number(process.argv[3] || 2500);
 const riders = (process.argv[4] || 'track,lazy,none').split(',');
-const quality = { chunksBehind: 1, chunksAhead: 5, treesPerChunk: 26, rocksPerChunk: 9 };
+const quality = LOW; // the mobile tier's prop budgets (colliders are what matter here)
 const mat = new THREE.MeshBasicMaterial();
 const mats = { tree: mat, rock: mat };
 const pct = (a, q) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length * q))] : 0);
