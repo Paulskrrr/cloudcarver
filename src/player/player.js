@@ -5,8 +5,8 @@
 // Cloudcarver is a calm runner: there is no fail state. Landings always succeed and
 // props deflect the rider instead of stopping the run.
 import * as THREE from 'three';
-import { PHYS } from '../config.js';
-import { clamp } from '../core/math.js';
+import { PHYS, TRICK } from '../config.js';
+import { clamp, smoothstep } from '../core/math.js';
 import { RideState } from './states/ride.js';
 import { AirState } from './states/air.js';
 import { WingsuitState } from './states/wingsuit.js';
@@ -40,8 +40,10 @@ export class Player {
     this.nitro = 0; // 0..1 charge (see PHYS.nitro*)
     this.nitroTime = 0; // s left of a nitro burn
     this.airPeak = 0; // m: highest above the snow during the current air
+    this.trickLeft = 0; // s left of the current trick (visual only; holds back the wingsuit)
+    this.wingWait = false; // a wing press is waiting for the trick to finish
 
-    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false, wingOpen: false, wingClose: false, proneRise: false, boost: 0, nitroGain: 0, nitroStart: false };
+    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false, wingOpen: false, wingClose: false, proneRise: false, boost: 0, nitroGain: 0, nitroStart: false, trick: '' };
 
     this.states = {
       ride: new RideState(this),
@@ -85,6 +87,7 @@ export class Player {
     this.vel.set(0, 0, -this.speed);
     this.steer = 0;
     this.startD = d;
+    this.runTime = 0;
     this.acc = 0;
     this.touching = false;
     this.touchTime = 0;
@@ -97,6 +100,8 @@ export class Player {
     this.nitro = 0;
     this.nitroTime = 0;
     this.airPeak = 0;
+    this.trickLeft = 0;
+    this.wingWait = false;
     this.hf.normal(x, z, this.normal);
     this.setState('ride');
     this.clearEvents();
@@ -105,6 +110,13 @@ export class Player {
 
   setState(name, arg) {
     if (this.state && this.state.exit) this.state.exit();
+    if (name !== 'air') {
+      this.trickLeft = 0;
+      // Came down before the trick ended (the prediction was off): the wing press was
+      // for the air, so don't turn it into a pop on the snow.
+      if (this.wingWait) this.pendingWing = false;
+      this.wingWait = false;
+    }
     this.state = this.states[name];
     this.stateName = name;
     this.stateTime = 0;
@@ -118,6 +130,7 @@ export class Player {
     e.boost = 0;
     e.nitroGain = 0;
     e.nitroStart = false;
+    e.trick = '';
   }
 
   /**
@@ -141,7 +154,9 @@ export class Player {
       this.pendingAction = false;
       this.steer = controls.steer;
       this.fwd = controls.fwd || 0;
-      if (this.pendingWing) {
+      // Mid-trick the wings wait for the trick to finish: a flip is never cut short.
+      this.wingWait = this.pendingWing && this.trickLeft > 0 && this.stateName === 'air';
+      if (this.pendingWing && !this.wingWait) {
         this.pendingWing = false;
         if (this.toggleWing()) {
           this.stateTime += PHYS.dt;
@@ -157,11 +172,22 @@ export class Player {
         if (this.nitroTime <= 0) this.boostTime = Math.max(this.boostTime, PHYS.wingBoostHold);
       }
       this.stateTime += PHYS.dt;
+      this.runTime += PHYS.dt;
       this.acc -= PHYS.dt;
       n++;
     }
     if (n === PHYS.maxSubsteps) this.acc = 0; // fell too far behind: drop time instead of spiralling
     this.writeSnapshot();
+  }
+
+  /** 0..1: how far the long-run speed-up has come (eased in after rampStart, flat after rampEnd). */
+  speedRamp() {
+    return smoothstep(PHYS.rampStart, PHYS.rampEnd, this.runTime);
+  }
+
+  /** Current top speed on the snow: PHYS.maxSpeed, growing slowly over a long run. */
+  maxSpeed() {
+    return PHYS.maxSpeed * (1 + PHYS.rampSpeedGain * this.speedRamp());
   }
 
   /**
@@ -175,7 +201,10 @@ export class Player {
       return false; // the air state flies this step
     }
     const fromSnow = this.stateName === 'ride';
-    if (fromSnow) this.state.step(PHYS.dt, this.steer, true); // the ollie step: sets the pop, leaves us in 'air'
+    if (fromSnow) {
+      this.state.step(PHYS.dt, this.steer, true); // the ollie step: sets the pop, leaves us in 'air'
+      this.events.trick = ''; // straight into the wings: no trick
+    }
     this.setState('wingsuit');
     return fromSnow;
   }
@@ -246,6 +275,65 @@ export class Player {
     return true;
   }
 
+  /**
+   * An ollie just left the snow: maybe throw a trick. Only if the predicted air fits one
+   * (peak height and time), and with a chance that is much higher off a kicker lip.
+   */
+  maybeTrick(kicker) {
+    this.trickLeft = 0;
+    const chance = kicker > TRICK.kickerAt ? TRICK.chanceKicker : TRICK.chanceFlat;
+    if (Math.random() >= chance) return;
+    const air = this.predictAir();
+    let total = 0;
+    for (const t of TRICK.list) if (fits(t, air)) total += t.weight;
+    if (total <= 0) return;
+    let r = Math.random() * total;
+    for (const t of TRICK.list) {
+      if (!fits(t, air)) continue;
+      r -= t.weight;
+      if (r <= 0) {
+        this.trickLeft = t.dur;
+        this.events.trick = t.name;
+        return;
+      }
+    }
+  }
+
+  /**
+   * Fly the current air forward without steering: the same gravity and hang time as
+   * AirState. Returns { time, peak } (s until touchdown, m highest above the snow).
+   * Air drag and steering barely change the height, so this is a close estimate.
+   */
+  predictAir() {
+    const hf = this.hf;
+    const dt = PHYS.dt * 2;
+    const air = this.states.air;
+    let x = this.pos.x, y = this.pos.y, z = this.pos.z;
+    const vx = this.vel.x, vz = this.vel.z;
+    let vy = this.vel.y;
+    let hang = air.hang;
+    let t = 0, peak = 0;
+    while (t < 4) {
+      let g = PHYS.g;
+      if (hang && t + this.airTime > PHYS.hangMax) hang = false;
+      if (hang) {
+        const grad = hf.gradient(x, z, this._grad);
+        const rel = vy - (grad.x * vx + grad.z * vz);
+        if (rel < -PHYS.hangBand) hang = false;
+        else g *= 1 - (1 - PHYS.hangGravity) * (1 - smoothstep(0, PHYS.hangBand, Math.abs(rel)));
+      }
+      vy -= g * dt;
+      x += vx * dt;
+      y += vy * dt;
+      z += vz * dt;
+      t += dt;
+      const above = y - hf.height(x, z);
+      if (above <= 0) break;
+      if (above > peak) peak = above;
+    }
+    return { time: t, peak };
+  }
+
   /** m/s^2 of nitro push right now: full, fading out as the speed nears nitroMaxSpeed. */
   nitroPush(speed) {
     if (this.nitroTime <= 0) return 0;
@@ -311,4 +399,9 @@ export class Player {
     s.stateTime = this.stateTime;
     s.distance = this.distance;
   }
+}
+
+/** Does trick `t` fit in a predicted air? */
+function fits(t, air) {
+  return air.peak >= t.minPeak && air.time >= t.dur + TRICK.landMargin;
 }

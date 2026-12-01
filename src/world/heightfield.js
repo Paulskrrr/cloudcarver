@@ -30,7 +30,7 @@ const DROP = 3; // m: kicker backside drop (at least; big kickers drop over 1.5 
 const KS = WORLD.kickerSizes;
 const KS_TOTAL = KS.reduce((a, k) => a + k.weight, 0);
 const KS_MAXLEN = Math.max(...KS.map((k) => k.len[1]));
-const LANE = 70; // m after the lip kept free of props (the landing lane)
+const LANE = 50; // m after the lip kept free of props (the landing lane)
 const CACHE = 16; // direct-mapped feature caches (fixed size: no memory growth)
 const NONE = -0x80000000;
 const BAND = 6; // m: height period of the rock-band terraces on the walls
@@ -699,13 +699,13 @@ export class Heightfield {
       while (size < KS.length - 1 && pick >= KS[size].weight) pick -= KS[size++].weight;
       const ks = KS[size];
       const len = ks.len[0] + hash3(s, k, 14) * (ks.len[1] - ks.len[0]);
-      const d0 = k * KC + 30 + hash3(s, k, 12) * (KC - 30 - KS_MAXLEN - LANE - 4);
+      const d0 = k * KC + 24 + hash3(s, k, 12) * (KC - 24 - KS_MAXLEN - LANE - 4);
       // Kickers sit where the track runs close to the fall line (they face downhill),
       // away from cliff bands and ledge passages.
       this._track(d0 + len);
       const straight = Math.abs(this.tSlope) < 0.42;
       const on =
-        k >= 1 && straight && hash3(s, k, 11) < WORLD.kickerChance && !this._nearCliff(d0 - 30, d0 + len + LANE) && !this._nearLedge(d0 - 30, d0 + len + LANE);
+        k >= 1 && straight && hash3(s, k, 11) < WORLD.kickerChance && !this._nearCliff(d0 - 24, d0 + len + LANE) && !this._nearLedge(d0 - 24, d0 + len + LANE);
       this.kKey[i] = k;
       this.kOn[i] = on ? 1 : 0;
       this.kLen[i] = len;

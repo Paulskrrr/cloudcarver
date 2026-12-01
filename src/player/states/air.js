@@ -25,12 +25,14 @@ export class AirState {
     this.p.airTime = 0;
     this.p.airPeak = 0;
     this.announced = false;
+    if (this.ollie) this.p.maybeTrick(arg.kicker || 0); // after the hang flag: the prediction uses it
   }
 
   step(dt, steer) {
     const p = this.p;
     const hf = p.hf;
     p.airTime += dt;
+    if (p.trickLeft > 0) p.trickLeft = Math.max(0, p.trickLeft - dt);
     // Report the launch once the air is long enough to matter (bumps stay silent).
     if (!this.announced && (this.ollie || p.airTime > PHYS.microAir)) {
       p.events.launched = true;
@@ -172,7 +174,7 @@ export function landIfDown(p) {
     p.wingTime = 0;
   }
   // Over the board's top speed (a dive, a boost): carry it, bleeding off with low drag.
-  if (p.speed > PHYS.maxSpeed) p.boostTime = Math.max(p.boostTime, PHYS.wingBoostHold);
+  if (p.speed > p.maxSpeed()) p.boostTime = Math.max(p.boostTime, PHYS.wingBoostHold);
   p.heading = clamp(Math.atan2(p.vel.x, -p.vel.z), -PHYS.maxHeading, PHYS.maxHeading);
   p.normal.copy(n);
   if (p.airTime > PHYS.microAir) {
