@@ -36,17 +36,20 @@ src/
   quality.js         mobile / desktop tiers (?q=low|high)
   core/              math helpers, seeded RNG + value noise
   world/
-    heightfield.js   the slope as a pure function h(x, z) of a seed (gully, rolls,
-                     kickers, rollers). Physics, meshes, props and camera all sample it.
-    terrain.js       ring buffer of chunk meshes; colour from normal.y
-    obstacles.js     instanced pines + boulders, soft circle colliders
+    heightfield.js   the slope as a pure function h(x, z) of a seed: section sequence
+                     (slope, width, ground), gully, ridges, spines, cliffs, kickers,
+                     rollers. Physics, meshes, props and camera all sample it.
+    terrain.js       ring buffer of chunk meshes bent along the centreline; vertex
+                     colour from normal.y, ground type, curvature AO, corduroy
+    obstacles.js     instanced pines (3 variants, groves), shrubs, boulders,
+                     outcrops; soft circle colliders
   player/
     player.js        state machine + shared body; deflectOffProps()
     states/ride.js   slope gravity - drag - carve cost; launches when the ground
                      drops away faster than gravity
     states/air.js    ballistic; always lands
-  art/               palette, shared materials (+ Fresnel rim), sky, lighting,
-                     rider, prop geometry, kicker lip trim
+  art/               palette, shared materials (+ Fresnel rim), sky + distant
+                     ridgelines, lighting, rider, prop geometry, kicker lip trim
   camera/            spring-damped chase camera (sway, speed FOV, portrait framing)
   fx/                carve ribbon, snow puffs, wind streaks
   input/             keyboard + touch
@@ -69,13 +72,137 @@ the transition.
 in place; props use a fixed instance block per slot; trail, puffs, streaks and kicker
 trims are fixed pools; heightfield feature params use a 16-entry direct-mapped cache.
 
+## World design (heightfield)
+
+Everything is a pure function of the seed, sampled by physics, meshes, props and camera.
+Session 2a's first pass (gentle sections, wide blends) rode like one long straight
+hill. The playtest verdict was "boring: no fall-offs, no real slope changes, no curves
+you have to steer". This version is built around that.
+
+**Valley vs track.** Two centrelines:
+- The **valley** (`valleyX`) wanders gently: broad, nearly flat floor (half-width
+  48 m x width), walls, spines, far peaks. The terrain mesh rows follow it.
+- The **track** (`centerX`) zig-zags across the valley floor between seeded waypoints
+  140 m apart (`_wpBase`: mostly alternating sides, up to the section's `swing`, 20-42 m).
+  Smoothstep between waypoints gives S-bends up to ~40 deg off the fall line. Gravity
+  (fall-line pull) wants you straight down, so you have to carve to hold the line. The
+  track is a groomed ribbon (clean cream; the snow either side is slightly shaded and
+  wind-rippled), worn in only 0.5 m so its banks don't steer you. Most pines line its
+  edges, so bends read at speed. Kickers sit on the track where it runs near the
+  fall line.
+
+**Ledge passages** (`_ledgePlan`, every third bend). A rider who doesn't carve keeps
+going straight, near the bend's x. For a ledge, the waypoint after next is placed
+beyond that line, so the track swings away and then comes back *under* it. On the
+straight-line side of the track the ground rises into a bench (7-11 m above the track).
+It starts rising only once the track is 18 m away, so the rider who missed the bend is
+already on top. Its edge is a ~40 deg, 12 m wide face (narrower faces alias badly on
+the mesh when they run diagonally). Miss the bend and you ride across the bench and
+fly off the edge back onto the track. Carve it and you ride under a rock wall.
+Planning is pure: candidates are j % 3 == 0 and the forced waypoint is j+2, so no plan
+ever reads a forced waypoint. No ledges in cliff zones, and no step where you land.
+
+**Drops.**
+- *Steps* (~1 per km): 4-8 m smoothstep drops over 18 m across the valley. At speed
+  you pop off the top and land on the pitch.
+- *Cliff bands* (~0.45 per km): a 9-14 m rock face, a landing that follows the flight
+  path of a rider at 31 m/s (slower riders meet it at a shallow angle), and a run-out.
+- *Roll-overs:* the section slope changes over only 40 m (`slopeBlend`), so a flat
+  (0.15) into a steep (0.5) is a convex roll you can float off.
+All are folded into the exact prefix sum, so later sections start at the right
+height.
+
+**Sections** (280 m): cruise, steep, flat, basin (wide, big swings), gorge (narrow,
+full-height rocky walls, nearly straight), cliff. Each has a ground type (groomed,
+powder, moguls, rocky) with subtle drag/grip. Width and the other params blend over
+100 m, slope over 40 m. Inside a section, the integral of `lerp(s0, s1, smoothstep(t/B))`
+is `s0 t + (s1 - s0)(B Q(t/B) + max(0, t - B))` with `Q(x) = x^3 - x^4/2`, and it
+telescopes over whole sections to a prefix sum of section drops (`_prefix`, memoised,
+quantised to 1/4096 so it's bit-exact).
+
+**Rock faces are walls** (`ride.js`): if the ground ahead climbs steeper than
+`PHYS.wallSlope` (0.9), the rider glances off along the face instead of riding up it.
+Without this, drifting into a ledge face from below flung riders 5-10 s into the sky.
+
+**Cache hazards.** Sections, waypoints, kickers and rollers each live in a 16-entry
+direct-mapped cache, and a lookup can evict a slot another caller still holds.
+`height()` copies cliff params into locals right after `_blend`, and reads waypoint and
+ledge data before features run. Features that reach into a neighbouring cell (the
+kicker park lane's run-in) must look that cell up. The park lane must not depend on the
+section, or h steps at section boundaries. `_blend` and `_track` memoise the last d
+(a terrain row shares one d), which made chunk builds faster than before the rework.
+
+**Sim** (`npm run sim`): three riders, `track` (follows it), `lazy` (late, half-hearted
+steering) and `none` (never steers). It reports speeds, time under 11 km/h,
+off-track share, airs, landing impacts (cliff and ledge separately) and prop bumps,
+and scans every run for height steps with a second difference at e = 0.1 m.
+
+## Map graphics (terrain colour, props, horizon)
+
+All of it is vertex colour, geometry and two small shader tweaks: no textures, no
+post-processing. Physics and the heightfield shape are untouched; the only heightfield
+addition is a read-only accessor, `groundWeights(d, out)`.
+
+**Terrain colour** (`terrain.js`, per vertex at chunk build, no allocation):
+- Base: cream snow, periwinkle on steeper ground (§4 `normal.y`), slightly less in powder
+  (pillowy) and less on convex crests (they stay crisp white).
+- Track ribbon (from 2b, kept): `hf.trackWeight` -> `tgrid`; off-track snow is shaded
+  at least 0.5 toward periwinkle, so the track reads through the bends. All the other
+  terms add on top of that floor; keep the contrast if you rework colours.
+- Baked AO: curvature (Laplacian of the height grid, across at the row's own u and down
+  the rows) darkens hollows toward periwinkle: mogul troughs, ripple troughs, wall
+  creases, kicker transitions. Strength per ground (`aoK`): moguls most, powder least.
+- Groomed corduroy on the track: a sine of the offset from the track centre
+  (`x - hf.centerX(d)`), so the bands follow the zig-zag. Period = 4 column spacings
+  (desktop 3.5 m, mobile 7 m, ~one groomer pass) so it can't alias on the mesh. A faint
+  periwinkle tint plus a small sideways normal tilt (shading only), so they catch the
+  low sun. Fades out off the track, on kickers and with the ground blend.
+- Snow -> rock: a "scree" band (periwinkle pulled to slate) before the rock, a ragged
+  threshold (15 m value noise on `normal.y`), then terracotta / slate patches with soft
+  height strata (2.6 m) that fade out where one vertex step spans too much height to
+  resolve them (far walls are 5-7 m apart; unfaded strata alias into diagonal streaks).
+- Ground weights come from `hf.groundWeights(d)`, which follows the shape's section blend.
+
+**Fresnel rim** (`materials.js`): `pow(1 - N.V, 2.5)`, warm peach on sun-facing ground and
+cool lilac on the shadow side (from `directionalLights[0]`), faded out on dark albedo so
+rock stays matte. Program cache key `rim2`.
+
+**Props** (`art/props.js`, `world/obstacles.js`): one InstancedMesh per shape, fixed
+instance block per chunk slot, zero-scaled when unused. Every visible prop has a collider.
+- Pines, 3 variants (classic 3 tiers, tall 4 tiers, young 2 tiers), each a custom lathe:
+  bevelled lip, frosting that overhangs the foliage and droops in drips (per-column
+  random), then a domed cap. Mobile: 7 sides, no underside ring (~150-280 tris); desktop:
+  8 sides with the underside (~220-430).
+- Placement keeps 2b's three kinds at the same rates: pines on the track, rows lining
+  the track edges (the bend cue), and the rest over the valley. That last share now
+  grows in groves: 2-4 per chunk, kept 14 m+ off the track, tall pines in the middle,
+  young ones on the fringe, size falling off from the centre.
+- Shrubs: sage cushions with snow tops and bare twigs, on grove fringes and just
+  outside the track edges, never on the track. No shadows.
+- Boulders: displaced icosahedron (80 faces), flat-shaded, snow on up-facing faces,
+  per-face tone jitter, buried 42%. Placement as in 2b; boulders off the track seed
+  clusters (one satellite generation, never onto the track). Bigger on rocky ground.
+- Outcrops: a 3-piece terracotta crag (leaning block + two shoulders, 120 faces) on
+  rock-coloured bands and spines on the valley walls beyond the floor (never ledge
+  faces; `0.4 < normal.y < 0.76`), oriented with its leaning
+  face downhill, and up to 3 on a cliff face. Face crags must sit 1.5 m + slope below
+  the ground 4 m uphill, so nothing reaches into a flight path off the lip.
+- The rock material is now vertex-coloured (`materials.rock`, flat-shaded).
+
+**Distant ridgelines** (`art/ridges.js`): two rings of mountain silhouettes (far lilac,
+near periwinkle) parented to the sky dome, pinned to the far plane, unfogged and not
+tone mapped. Haze is by elevation (pure fog colour below ~-2°), so they rise out of the
+fogged end of the valley. Profiles are integer-frequency sine octaves (closed loop),
+calm on purpose (spec: no high-frequency noise). 1 draw call, 1k triangles.
+
 ## Art spec: implementation notes and deviations
 
 Implemented: palette and finishes (§2), shared materials with a Fresnel rim on the
 terrain (§2), 3-stop sky dome and `FogExp2` in the horizon colour (§3), the lighting
 rig with the spec's colours and intensities and a texel-snapped follow shadow (§3),
 terrain colour from `normal.y` with terracotta / slate-violet rock below 0.65 (§4),
-pines with rounded snow-cap "frosting", flat-shaded boulders (§4), coral kicker
+pines with thick drippy snow-cap "frosting", flat-shaded snow-capped boulders and
+terracotta outcrops (§4), distant pastel ridgelines in the fog (§3), coral kicker
 ramps with emissive cyan lip strips (§4), a toy-like astro-snowboarder rider with a
 glossy visor and board base (§4), carve ribbon from the active edge, instanced icosahedron snow
 puffs that scale to 0, spring camera with carve sway and +8° speed FOV (§5).
@@ -175,6 +302,99 @@ are unchanged).
   Space closes the panel rather than flipping a switch or starting the ride.
 - Hidden HUD items use `visibility: hidden`, so the other item keeps its corner.
 
+### Session 2a (2026-12-01): map shape and gameplay
+Sections (cruise / steep / flat / bowl / gully / cliff) with grounds (groomed /
+powder / moguls / rocky), side ridges, wall spines, far-wall skyline, stronger
+meanders with the mesh bent along the centreline, and cliff bands with a
+flight-path landing (see "World design" above). Props follow section width and
+density, and keep clear of cliff landings. Physics: subtle ground drag/grip.
+Kicker lips are gentler on steep sections, and kickers stay near the centre in tight gullies.
+
+Also fixed (found by the sim): `deflectOffProps` paid the 0.96 speed cost on every
+120 Hz step of contact, so a rider wedged between two corridor rocks dropped to 0. Now
+it pays once per touch, and contact lasting over 0.2 s (`PHYS.wedgeTime`) is a wedge:
+props are ghosted for 0.35 s so no pocket can trap the rider.
+
+`npm run sim`, 12 seeds x 2.5 km: slowest after start 59 km/h (start section;
+flats bottom out ~70), top horizontal speed capped at 32 m/s (the reported 143 km/h
+is 3D speed falling off a cliff), 118 airs, longest 2.27 s, landing impact median
+6.3 / max 10.7 m/s (before: 6.6 / 11.6), 8 cliff landings median 7.8 / max 9.6 m/s,
+0 height steps. 12 x 6 km: 19 cliff landings max 9.6, all landings ≤ 11.0.
+Heightfield cost is ~2x the old one; a mobile-tier chunk builds in ~1.1 ms on an
+M-series Mac. Ridden in the browser: cliff approach, flight and landing, a tight rocky
+gully, an open powder bowl, a mogul section with a side ridge.
+
+### Session 2b (2026-12-01): map rework after playtest
+Playtest of 2a: "strong under-delivery: no sudden fall-offs, no significant slope
+change, no feeling of moving to the next passage, no curves you have to steer, just a
+straight hill." Rebuilt as above: valley vs zig-zag track, ledge passages, steps,
+bigger and more frequent cliff bands, 40 m slope blends (roll-overs), gorges with
+full-height walls, track readability (groomed ribbon, rippled off-piste, tree-lined
+edges), rock faces as walls in the physics, memoised rows.
+
+Per km: ~2.5 bends with 40 m+ swings, ~1 step, ~0.45 cliff bands, ~0.4 ledge
+passages, ~1.5 kickers. `npm run sim` (12 seeds x 2.5 km): no rider stalls (slowest
+after start: track 54, lazy 44, none 51 km/h; 0 s under 11 km/h). The no-steer rider
+is off the track 52% of the time and drops off ledges (median impact ~13 m/s). Track
+rider: landing median 6.7, p95 12.6, max 13.4 m/s. Cliff landings max ~13; the biggest
+no-steer drops reach 15-17 m/s, by design: big drops land heavy, and impact only
+drives the landing squash and puffs. 0 height steps. Mobile-tier chunk build 0.7 ms
+median on an M-series Mac (was 1.1 ms before the map work). Ridden in the browser: a
+bend into a ledge passage (tree-lined track, bench rising), the overshoot line off the
+ledge (7.6 m above the track mid-flight), the rock wall from below, an 8 m step and a
+gorge.
+
+### Session 2b fix: no pockets, no stalls against walls
+Reported by the map-graphics session: a prop at the foot of a rock face makes a pocket.
+The wall deflection turns the rider into the prop, the prop pushes back, and contact
+flickers between steps, so the wedge timer kept resetting and never fired (seed 8,
+d 1946 pinned the track autopilot for 15 min with their prop layout). Fixes:
+- `Player.noteContact()`: prop touches *and* rock-face glances count toward the wedge
+  timer, and it only resets after `PHYS.contactGap` (0.15 s) without contact. A wedge
+  (> 0.2 s) ghosts props for 0.35 s, and the rider slides along the face and out.
+- Holding into a wall can't stall you any more: when climbing below ~9 m/s, steering
+  fades (`PHYS.stallSpeed`) and the fall-line pull triples, so the nose swings downhill.
+Verified on a copy of the map-graphics branch with its prop guard removed: the old
+physics reproduced the pin, the new one rides through at 50 km/h (all riders ≥ 50 km/h).
+
+### Session 2c (2026-12-01): map graphics uplift
+Terrain colour by ground type (corduroy, powder softness, mogul AO, rocky scree and
+strata), curvature AO, two-tone Fresnel rim, three pine variants in groves with thick
+frosting, shrubs, snow-capped boulder clusters, terracotta outcrops on rock bands and
+cliff faces, distant ridgelines. Details in "Map graphics" above.
+
+Rebased onto 2b (zig-zag track): colours keep 2b's track ribbon as a floor, corduroy
+follows the track, placement keeps 2b's track / lining / valley rates (groves take the
+valley share; young pines lining the track are grown to classic height so the rows
+still read as the bend cue).
+
+Perf, seed 7 at d 1750, same measuring script on 2b and 2c (`renderer.info` after one
+render incl. the shadow pass; chunk = median of 24 rebuilds incl. props, M-series Mac):
+
+| tier | draw calls | triangles | chunk build |
+|------|-----------:|----------:|------------:|
+| `?q=low` (844x390) 2b | 40 | 95k | 0.6 ms |
+| `?q=low` 2c | 48 | 131k | 0.9 ms |
+| `?q=high` (1280x720) 2b | 45 | 255k | 2.2 ms |
+| `?q=high` 2c | 53 | 381k | 2.3 ms |
+
++8 calls = 3 pine variants + boulders + outcrops (each also in the shadow pass) +
+shrubs (no shadow) + ridges. Triangle counts include zero-scaled instances and the
+shadow pass (every caster instance is drawn into the shadow map, inside its frustum or not).
+The +0.3 ms chunk build on low is mostly `_nearWall` (4 normals per prop, below).
+
+**Prop/wall pockets.** The first rebase run pinned the track autopilot for 15 minutes
+(seed 8, d 1946): ride.js glances the rider along a wall-steep face, into a pine at the
+face's foot, which pushes them back; contact with each flickers frame to frame, so
+`touchTime` keeps resetting and the wedge ghosting never fires. Props now keep off
+ground steeper than `PHYS.wallSlope` within ~2.5 m (`Obstacles._nearWall`). The physics
+hole is fixed too ("Session 2b fix" above: wall glances count toward the wedge timer);
+the guard stays because a pine growing out of a rock face's foot looks wrong anyway.
+
+`npm run sim` (12 x 2.5 km), 2b -> 2c: track rider slowest 54 -> 53 km/h, bumps
+135 -> 139; lazy 44 -> 50, none 51 -> 38 km/h (flat/powder; run-to-run layout noise);
+0 s under 11 km/h for every rider, 0 height steps. 12 x 6 km: no stalls either.
+
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
   `MeshStandardMaterial` + ACES (per the spec) makes every pixel more expensive.
@@ -198,5 +418,14 @@ are unchanged).
 4. **Park features from the spec:** mustard rails (a `grind` state), gates and markers,
    glossy ice patches, cyan boost strips.
 5. **Wingsuit + parachute:** new states `wingsuit` (from `air` on action after N s)
-   and `parachute` (from `wingsuit`), landing back into `ride`. Needs cliff drops in
-   `heightfield.features`.
+   and `parachute` (from `wingsuit`), landing back into `ride`. Cliff bands exist now
+   (`hf.nextCliff(d)` gives the lip); a wingsuit section would want a taller face.
+6. **Map polish:** (2c did track corduroy, per-ground tint, AO, props, ridgelines.)
+   Still open: a lip highlight on ledge edges and step tops (a "drop ahead" cue);
+   rock-band terraces on gorge walls still show some vertex-colour sawtooth, and the
+   far walls (5-7 m vertex spacing) smear snow/rock edges into wide bands.
+   Lit snow renders mid-grey (~#BBB) on screen: the spec's light intensities (hemi 0.9,
+   sun 1.4) look like pre-r155 values, and three's physically based units divide
+   diffuse by pi. Worth a lighting pass (exposure or intensities) with the art owner.
+   Pine shadows are drawn for every instance; a near-only caster pool would cut the
+   shadow pass if a phone needs it.

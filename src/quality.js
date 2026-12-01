@@ -1,6 +1,6 @@
 // Quality tier picked once at startup. Override with ?q=low or ?q=high.
 
-const LOW = {
+export const LOW = {
   name: 'mobile',
   pixelRatio: 1.5,
   minPixelRatio: 1.0, // adaptive resolution floor
@@ -14,15 +14,18 @@ const LOW = {
   chunksBehind: 1,
   chunksAhead: 5,
   fogFar: 280, // FogExp2 reaches ~98% here (must stay inside the chunks ahead)
-  treesPerChunk: 26,
+  treesPerChunk: 26, // split over 3 pine variants (classic / tall / young)
   rocksPerChunk: 9,
+  outcropsPerChunk: 4,
+  shrubsPerChunk: 8,
+  propLod: 0, // 7-sided pines without the underside ring
   particles: 160,
   streaks: 36,
   trailPoints: 160,
   adaptive: true,
 };
 
-const HIGH = {
+export const HIGH = {
   name: 'desktop',
   pixelRatio: 2,
   minPixelRatio: 1.0,
@@ -38,6 +41,9 @@ const HIGH = {
   fogFar: 360,
   treesPerChunk: 40,
   rocksPerChunk: 12,
+  outcropsPerChunk: 6,
+  shrubsPerChunk: 14,
+  propLod: 1,
   particles: 400,
   streaks: 80,
   trailPoints: 300,

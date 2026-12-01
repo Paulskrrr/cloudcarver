@@ -1,7 +1,7 @@
 // RIDE: board on the snow. Speed = slope gravity - drag - carving cost.
 // Goes airborne when the ground falls away faster than gravity can pull us down.
 import { PHYS } from '../../config.js';
-import { clamp, lerp, wrapAngle } from '../../core/math.js';
+import { clamp, lerp, smoothstep, wrapAngle } from '../../core/math.js';
 
 export class RideState {
   constructor(player) {
@@ -22,19 +22,42 @@ export class RideState {
     const s = grad.x * ux + grad.z * uz;
     const v = p.speed;
     let a = (-g * s) / (1 + s * s);
-    a -= PHYS.dragLin * v + PHYS.dragQuad * v * v;
+    hf.groundAt(-p.pos.z); // groomed / powder / moguls: subtle drag and grip multipliers
+    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag;
     a -= PHYS.turnDrag * Math.abs(steer) * v;
     p.speed = clamp(v + a * dt, 0, PHYS.maxSpeed);
 
     // Steering, plus gravity swinging the nose toward the fall line.
+    // Climbing slowly (holding into a wall, up a bank), the board loses its edge: steering
+    // fades and gravity swings the nose back downhill, so the rider can never stall.
+    const auth = s > 0 ? smoothstep(PHYS.stallSpeed, PHYS.stallSpeed + 6, v) : 1;
     const sf = clamp(v / PHYS.refTopSpeed, 0, 1);
-    p.heading += steer * lerp(PHYS.turnRateLow, PHYS.turnRateHigh, sf) * dt;
+    p.heading += steer * auth * lerp(PHYS.turnRateLow, PHYS.turnRateHigh, sf) * hf.groundGrip * dt;
     const gl = Math.hypot(grad.x, grad.z);
     if (gl > 1e-4) {
       const fallYaw = Math.atan2(-grad.x, grad.z);
-      p.heading += PHYS.fallLinePull * Math.sin(wrapAngle(fallYaw - p.heading)) * gl * (1 - 0.6 * Math.abs(steer)) * dt;
+      const pull = PHYS.fallLinePull * (1 + 2 * (1 - auth)); // and pulls harder when stalling
+      p.heading += pull * Math.sin(wrapAngle(fallYaw - p.heading)) * gl * (1 - 0.6 * Math.abs(steer) * auth) * dt;
     }
     p.heading = clamp(p.heading, -PHYS.maxHeading, PHYS.maxHeading);
+
+    // Rock faces (cliff and ledge edges seen from below) are walls, not ramps: if the
+    // ground ahead climbs steeper than PHYS.wallSlope, glance off along the face
+    // (keeping the speed) instead of riding up it and being flung into the sky.
+    const climb = grad.x * Math.sin(p.heading) - grad.z * Math.cos(p.heading);
+    if (climb > PHYS.wallSlope && gl > 1e-4) {
+      const nx = grad.x / gl; // uphill direction
+      const nz = grad.z / gl;
+      let tx = -nz; // contour direction; pick the one that heads downhill (-z)
+      let tz = nx;
+      if (tz > 0) {
+        tx = -tx;
+        tz = -tz;
+      }
+      p.heading = clamp(Math.atan2(tx, -tz), -PHYS.maxHeading, PHYS.maxHeading);
+      p.events.bumped = true;
+      p.noteContact(); // a face plus a prop at its foot can pin the rider: see Player.noteContact
+    }
 
     const vx = Math.sin(p.heading) * p.speed;
     const vz = -Math.cos(p.heading) * p.speed;

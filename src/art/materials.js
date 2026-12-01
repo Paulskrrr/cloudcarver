@@ -7,30 +7,43 @@ import { PALETTE, FINISH } from './palette.js';
 /**
  * Soft Fresnel rim (§2): adds a low-intensity tint at grazing angles so rolling snow
  * gets a velvety, sunlit sheen. Injected into MeshStandardMaterial's shader.
+ * The sheen is warm peach on sun-facing slopes and cool lilac on the shadow side
+ * (so shaded hollows don't glow orange), and fades out on dark albedo (rock), which
+ * stays crisp and matte.
  */
-function addRim(material, color, strength) {
-  const uniforms = { uRimColor: { value: new THREE.Color(color) }, uRimStrength: { value: strength } };
+function addRim(material, litColor, shadeColor, strength) {
+  const uniforms = {
+    uRimLit: { value: new THREE.Color(litColor) },
+    uRimShade: { value: new THREE.Color(shadeColor) },
+    uRimStrength: { value: strength },
+  };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uRimColor;\nuniform float uRimStrength;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRimLit;\nuniform vec3 uRimShade;\nuniform float uRimStrength;')
       .replace(
         '#include <opaque_fragment>',
-        `float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
-        outgoingLight += uRimColor * rimF * uRimStrength;
+        `float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5);
+        #if NUM_DIR_LIGHTS > 0
+          float rimSun = saturate(dot(normal, directionalLights[0].direction) * 0.8 + 0.4);
+        #else
+          float rimSun = 0.5;
+        #endif
+        float rimSnow = smoothstep(0.3, 0.75, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
+        outgoingLight += mix(uRimShade * 0.7, uRimLit * 1.15, rimSun) * (rimF * uRimStrength * rimSnow);
         #include <opaque_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'rim';
+  material.customProgramCacheKey = () => 'rim2';
   return material;
 }
 
 export function createMaterials() {
   const std = (o) => new THREE.MeshStandardMaterial({ metalness: 0, ...o });
   return {
-    terrain: addRim(std({ vertexColors: true, roughness: FINISH.matte }), PALETTE.skyHorizon, FINISH.rimStrength),
+    terrain: addRim(std({ vertexColors: true, roughness: FINISH.matte }), PALETTE.skyHorizon, PALETTE.skyMid, FINISH.rimStrength),
     tree: std({ vertexColors: true, roughness: FINISH.matteFoliage }),
-    rock: std({ color: 0xffffff, roughness: FINISH.matteRock, flatShading: true }),
+    rock: std({ vertexColors: true, roughness: FINISH.matteRock, flatShading: true }), // boulders + outcrops: facet colours and snow caps are per vertex
     // The whole rider (suit, trim, boots, board deck) in one matte vertex-coloured material;
     // only the visor and board base are glossy.
     rider: std({ vertexColors: true, roughness: FINISH.matteFoliage }),
