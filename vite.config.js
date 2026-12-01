@@ -12,7 +12,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
+      includeManifestIcons: false, // globPatterns below already precaches every png
       manifest: {
         name: 'Cloudcarver',
         short_name: 'Cloudcarver',
@@ -31,22 +31,14 @@ export default defineConfig({
           { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: {
+      // The worker is src/sw.js (it serves byte ranges for the music); this lists what it precaches.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.js',
+      injectManifest: {
         // Precache every file the build emits, so the game runs fully offline.
-        globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest,json,m4a}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,ico,json,m4a}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024, // the music track is ~3.5 MB (default cap 2 MB)
-        navigateFallback: 'index.html',
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
-        // The title font (Google Fonts): cached on first load, offline after that.
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/,
-            handler: 'CacheFirst',
-            options: { cacheName: 'fonts', expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 365 }, cacheableResponse: { statuses: [0, 200] } },
-          },
-        ],
       },
     }),
   ],
