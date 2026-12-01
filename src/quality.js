@@ -14,7 +14,8 @@ export const LOW = {
   terrainCastShadow: false,
   chunksBehind: 1,
   chunksAhead: 5,
-  fogFar: 280, // FogExp2 reaches ~98% here (must stay inside the chunks ahead)
+  fogFar: 280, // fully fogged here (must stay inside the chunks ahead)
+  forestPerChunk: 36, // small far pines on the mountain sides (world/forest.js)
   treesPerChunk: 26, // split over 3 pine variants (classic / tall / young)
   rocksPerChunk: 9,
   outcropsPerChunk: 4,
@@ -42,6 +43,7 @@ export const HIGH = {
   chunksBehind: 1,
   chunksAhead: 6,
   fogFar: 360,
+  forestPerChunk: 80,
   treesPerChunk: 40,
   rocksPerChunk: 12,
   outcropsPerChunk: 6,

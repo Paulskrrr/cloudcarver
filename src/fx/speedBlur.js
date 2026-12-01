@@ -2,6 +2,10 @@
 // heading for, sharp in the middle (the rider, the line ahead) and smeared toward the
 // edges, with a faint cold haze there: air rushing past.
 //
+// Only what is close smears (by the depth buffer): the snow and trees whipping past.
+// Mountains, ridges and sky stay sharp, as distant things do from a moving rider; a
+// screen-wide blur turned the side mountains into a soft smear in wingsuit flight.
+//
 // Cost only while moving: below SOFT_SPEED the scene renders straight to the screen as
 // before. Above it, it renders into a half-float target and one full-screen pass does
 // the radial blur. The target must be drawn exactly like the screen (tone mapping and
@@ -11,12 +15,13 @@
 import * as THREE from 'three';
 import { clamp, damp, smoothstep } from '../core/math.js';
 
-const SPEED = [30, 54]; // m/s: none .. full blur (108 .. 194 km/h)
+const SPEED = [30, 66]; // m/s: none .. full blur (108 .. 238 km/h)
 // A light, soft edge blur already at ordinary riding speed, so going faster reads as a
 // gradual build rather than an effect switching on: up to SOFT of full by SOFT_SPEED.
 const SOFT_SPEED = [16, 34]; // m/s (58 .. 122 km/h)
 const SOFT = 0.3;
-const AMOUNT = 0.075; // share of the distance to the centre smeared over, at full blur
+const AMOUNT = 0.095; // share of the distance to the centre smeared over, at full blur
+const REACH = [16, 60]; // m of view depth: full blur .. none
 
 const vertexShader = /* glsl */ `
 varying vec2 vUv;
@@ -31,11 +36,17 @@ uniform vec2 uCenter;
 uniform float uAmount;
 uniform float uHaze;
 uniform float uAspect;
+uniform sampler2D tDepth;
+uniform vec2 uClip; // camera near, far
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - uCenter;
   float r = length(vec2(d.x * uAspect, d.y));
+  // View depth in metres (the sky is at the far plane).
+  float depth = texture2D(tDepth, vUv).r;
+  float dist = uClip.x * uClip.y / (uClip.y - depth * (uClip.y - uClip.x));
   float m = smoothstep(0.14, 0.8, r); // keep the middle sharp
+  m *= 1.0 - smoothstep(float(REACH_NEAR), float(REACH_FAR), dist); // and the distance
   float len = uAmount * m;
   // Per-pixel offset of the taps hides the stepping of a few samples as fine grain.
   float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
@@ -58,6 +69,7 @@ export class SpeedBlur {
     this.rt = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       samples: quality.antialias ? 4 : 0,
+      depthTexture: new THREE.DepthTexture(1, 1),
     });
     // Same output as the screen (see the header). Half float stays: three would give an
     // 8-bit sRGB target a format that encodes a second time.
@@ -66,12 +78,14 @@ export class SpeedBlur {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: this.rt.texture },
+        tDepth: { value: this.rt.depthTexture },
+        uClip: { value: new THREE.Vector2(0.1, 1000) },
         uCenter: { value: new THREE.Vector2(0.5, 0.5) },
         uAmount: { value: 0 },
         uHaze: { value: 0 },
         uAspect: { value: 1 },
       },
-      defines: { TAPS: quality.antialias ? 10 : 6 },
+      defines: { TAPS: quality.antialias ? 10 : 6, REACH_NEAR: REACH[0], REACH_FAR: REACH[1] },
       vertexShader,
       fragmentShader,
       depthTest: false,
@@ -129,6 +143,7 @@ export class SpeedBlur {
     u.uAmount.value = AMOUNT * this.strength;
     u.uHaze.value = this.strength;
     u.uCenter.value.copy(this.center);
+    u.uClip.value.set(camera.near, camera.far);
     r.setRenderTarget(this.rt);
     r.render(scene, camera);
     r.setRenderTarget(null);
@@ -136,6 +151,7 @@ export class SpeedBlur {
   }
 
   dispose() {
+    this.rt.depthTexture.dispose();
     this.rt.dispose();
     this.material.dispose();
     this.quad.geometry.dispose();

@@ -53,6 +53,28 @@ export const PALETTE = {
   bone: 0xeadfc8, // mammoth bones
 };
 
+// Side mountains (art/mountains.js): per-pixel low-poly shading off the valley floor.
+export const MOUNTAIN = {
+  facet: [11, 8], // m: triangle lattice cell (across, along the fall line)
+  relief: 0.6,
+  massif: [46, 30], // m: a second, larger lattice for the big planes of the flank
+  massifRelief: 0.4, // how far a facet tilts the shading normal
+  rockSteep: 0.23, // rock where 1 - normal.y passes this (smaller: more rock)
+  ribs: 0.3, // how much the broad noise moves that threshold (ribs and snow chutes)
+  strata: 7, // m of height per rock layer
+  slope: 0.3, // the base slope the strata follow (WORLD.slope)
+  bounce: 0xffd9c0, // soft warm light from down-valley, for the faces away from the sun
+  bounceIntensity: 0.34,
+  bounceDir: [-0.65, 0.4, -0.65], // toward the light
+};
+
+// Aerial perspective (art/mountains.js installAir): THREE.Fog from near .. fogFar.
+export const AIR = {
+  haze: 0xb9b6e6, // the middle distance turns this lilac...
+  melt: [0.55, 1.0], // ...and over this range of the fog factor into the horizon colour
+  near: 0.3, // share of fogFar where the fog starts
+};
+
 export const LIGHT = {
   hemiIntensity: 0.9,
   sunIntensity: 1.4,
