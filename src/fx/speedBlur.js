@@ -5,9 +5,12 @@
 // Cost only while fast: below the threshold the scene renders straight to the screen as
 // before. Above it, it renders into a half-float target and one full-screen pass does
 // the radial blur, then tone mapping and sRGB output (what the renderer would have done
-// on the way to the screen), so the two paths look identical at zero blur.
+// on the way to the screen). The sky, ridges and fog colour aren't tone mapped on the
+// direct path, so on this one they're pre-inverted (art/untone.js): both paths look
+// identical at zero blur.
 import * as THREE from 'three';
 import { clamp, damp, smoothstep } from '../core/math.js';
+import { UNTONE, untoneColor } from '../art/untone.js';
 
 const SPEED = [30, 54]; // m/s: none .. full blur (108 .. 194 km/h)
 const AMOUNT = 0.075; // share of the distance to the centre smeared over, at full blur
@@ -80,6 +83,8 @@ export class SpeedBlur {
     this.center = new THREE.Vector2(0.5, 0.5);
     this._v = new THREE.Vector3();
     this.warm = false;
+    this._fog = new THREE.Color();
+    this._fogUntoned = new THREE.Color();
   }
 
   /** Drawing-buffer size in pixels. */
@@ -119,9 +124,18 @@ export class SpeedBlur {
     u.uAmount.value = AMOUNT * this.strength;
     u.uHaze.value = this.strength;
     u.uCenter.value.copy(this.center);
+    const fog = scene.fog;
+    if (fog) {
+      this._fog.copy(fog.color);
+      fog.color.copy(untoneColor(this._fog, r.toneMappingExposure, this._fogUntoned));
+    }
+    UNTONE.uUntone.value = 1;
+    UNTONE.uUntoneExposure.value = r.toneMappingExposure;
     r.setRenderTarget(this.rt);
     r.render(scene, camera);
     r.setRenderTarget(null);
+    UNTONE.uUntone.value = 0;
+    if (fog) fog.color.copy(this._fog);
     r.render(this.scene, this.cam);
   }
 

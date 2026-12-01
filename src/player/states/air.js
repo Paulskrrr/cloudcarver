@@ -23,6 +23,7 @@ export class AirState {
       return;
     }
     this.p.airTime = 0;
+    this.p.airPeak = 0;
     this.announced = false;
   }
 
@@ -55,6 +56,7 @@ export class AirState {
     // Light air control: rotate the horizontal velocity.
     let hs = Math.hypot(p.vel.x, p.vel.z);
     hs *= 1 - PHYS.airDrag * hs * dt;
+    hs += p.nitroPush(hs) * dt;
     p.heading = clamp(Math.atan2(p.vel.x, -p.vel.z) + steer * PHYS.airTurnRate * dt, -PHYS.wingMaxHeading, PHYS.wingMaxHeading); // wide: folding the wings mid-turn mustn't snap
     p.vel.x = Math.sin(p.heading) * hs;
     p.vel.z = -Math.cos(p.heading) * hs;
@@ -82,6 +84,7 @@ export class AirState {
     const v = p.vel;
     let hs = Math.hypot(v.x, v.z);
     hs += PHYS.proneThrust * (1 - smoothstep(PHYS.proneThrustFade[0], PHYS.proneThrustFade[1], hs)) * dt;
+    hs += p.nitroPush(hs) * dt;
     p.heading = clamp(Math.atan2(v.x, -v.z) + steer * PHYS.proneTurnRate * dt, -PHYS.wingMaxHeading, PHYS.wingMaxHeading);
     v.x = Math.sin(p.heading) * hs;
     v.z = -Math.cos(p.heading) * hs;
@@ -140,7 +143,10 @@ export function glide(v, heading, fwd, kLift, kDrag, maxLift, scale, dt, liftCut
 export function landIfDown(p) {
   const hf = p.hf;
   const h = hf.height(p.pos.x, p.pos.z);
-  if (p.pos.y > h) return false;
+  if (p.pos.y > h) {
+    if (p.pos.y - h > p.airPeak) p.airPeak = p.pos.y - h;
+    return false;
+  }
   p.pos.y = h;
   hf.normal(p.pos.x, p.pos.z, n);
   const vn = p.vel.dot(n);
@@ -150,6 +156,7 @@ export function landIfDown(p) {
   p.vel.addScaledVector(n, -vn);
   const keep = p.airTime > PHYS.microAir ? PHYS.landingRetention : 1;
   p.speed = Math.min(Math.hypot(p.vel.x, p.vel.z) * keep, PHYS.overSpeed);
+  if (p.airTime > PHYS.microAir) p.chargeNitro(); // a good jump charges the nitro (before wingTime clears)
   // Out of the wingsuit (flying, or folded into a dive) a steep dive swoops out along the
   // snow instead of stopping dead: keep at least diveCarry of the whole speed.
   if (p.wingTime > 0) p.speed = Math.min(Math.max(p.speed, PHYS.diveCarry * total), PHYS.overSpeed);

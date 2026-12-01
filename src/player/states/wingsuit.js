@@ -44,6 +44,9 @@ export class WingsuitState {
     const ceil = 1 - PHYS.wingCeilingCut * smoothstep(PHYS.wingCeiling[0], PHYS.wingCeiling[1], above);
     glide(v, p.heading, p.fwd, PHYS.wingLift, PHYS.wingDrag, PHYS.wingMaxLift, this.open, dt, ceil);
     v.y -= PHYS.g * dt;
+    // Nitro: the back jets push along the flight path.
+    const sp = v.length();
+    if (sp > 0.5) v.multiplyScalar(1 + (p.nitroPush(sp) * dt) / sp);
 
     p.pos.addScaledVector(v, dt);
     if (landIfDown(p)) return;

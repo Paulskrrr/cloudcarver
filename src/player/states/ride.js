@@ -35,7 +35,9 @@ export class RideState {
     a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag * (1 - PHYS.tuckDrag * tuck) * boostDrag;
     a -= PHYS.turnDrag * Math.abs(steer) * v;
     a -= PHYS.brakeDecel * brake * smoothstep(PHYS.brakeFloor[0], PHYS.brakeFloor[1], v);
-    p.speed = clamp(v + a * dt, 0, Math.max(PHYS.maxSpeed, v)); // over the top speed (a dive): only drag brings it down
+    const nitro = p.nitroPush(v);
+    a += nitro;
+    p.speed = clamp(v + a * dt, 0, Math.max(nitro > 0 ? PHYS.nitroMaxSpeed : PHYS.maxSpeed, v)); // over the top speed (a dive): only drag brings it down
     if (p.speed < PHYS.creepSpeed) p.speed = Math.min(PHYS.creepSpeed, p.speed + PHYS.creepAccel * dt); // skate out of dips
 
     // Steering, plus gravity swinging the nose toward the fall line.

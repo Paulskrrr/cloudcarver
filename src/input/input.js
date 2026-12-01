@@ -1,11 +1,12 @@
-// Keyboard + touch/mouse. Exposes two axes in [-1, 1], steer and fwd, and two one-shots:
-// action and wing. fwd: +1 = forward (tuck on the board, dive in the wingsuit),
+// Keyboard + touch/mouse. Exposes two axes in [-1, 1], steer and fwd, and three one-shots:
+// action, wing and nitro. fwd: +1 = forward (tuck on the board, dive in the wingsuit),
 // -1 = back (brake on the board, flare in the wingsuit).
 //   Desktop: A/D or left/right steer, W/S or up/down = fwd, Space = ollie / start,
-//            Q = wingsuit open / fold.
+//            Q = wingsuit open / fold, E = nitro (once charged).
 //   Touch:   drag anywhere, relative to where the finger went down (clamped):
 //            sideways steers, up/down is fwd (past a dead zone, so carving doesn't brake);
-//            a short tap = ollie / start; the wing button (right edge) = wingsuit.
+//            a short tap = ollie / start; the wing button (right edge) = wingsuit,
+//            the nitro button above it (shown once charged) = nitro.
 import { clamp } from '../core/math.js';
 
 const LEFT = new Set(['KeyA', 'ArrowLeft']);
@@ -25,6 +26,7 @@ export class Input {
     this.backKey = false;
     this.action = false;
     this.wing = false;
+    this.nitro = false;
     this.steer = 0;
     this.keySteer = 0;
     this.fwd = 0;
@@ -50,6 +52,8 @@ export class Input {
         if (!e.repeat) this.action = true;
       } else if (e.code === 'KeyQ') {
         if (!e.repeat) this.wing = true;
+      } else if (e.code === 'KeyE') {
+        if (!e.repeat) this.nitro = true;
       } else return;
       e.preventDefault();
     };
@@ -113,7 +117,7 @@ export class Input {
   update(dt) {
     const k = (this.right ? 1 : 0) - (this.left ? 1 : 0);
     // Keys ramp in (quick) and release faster, so taps make small corrections.
-    const rate = k === 0 ? 9 : 5;
+    const rate = k === 0 ? 10 : 8; // full steer in ~0.12 s (playtest: 0.2 s felt late)
     this.keySteer += clamp(k - this.keySteer, -rate * dt, rate * dt);
     this.steer = this.pointerId !== null ? this.touchSteer : this.keySteer;
     const f = (this.fwdKey ? 1 : 0) - (this.backKey ? 1 : 0);
@@ -132,6 +136,17 @@ export class Input {
     const w = this.wing;
     this.wing = false;
     return w;
+  }
+
+  consumeNitro() {
+    const n = this.nitro;
+    this.nitro = false;
+    return n;
+  }
+
+  /** The on-screen nitro button calls this. */
+  pressNitro() {
+    this.nitro = true;
   }
 
   /** The on-screen wing button (touch) calls this. */

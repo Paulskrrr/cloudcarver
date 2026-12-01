@@ -109,16 +109,61 @@ body {
   min-width: 220px;
 }
 
+/* Title: just the name, floating over the sky like a cloud. No card behind it. */
+.title-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 26vh; /* up in the sky, clear of the horizon and the rider */
+}
+
 .logo {
   margin: 0;
-  font-size: clamp(42px, 11vw, 76px);
-  font-weight: 900;
-  letter-spacing: -0.04em;
+  font-family: 'Sniglet', 'Arial Rounded MT Bold', system-ui, sans-serif;
+  font-size: clamp(44px, min(13vw, 19vh), 96px); /* landscape phones are short: cap by height too */
+  font-weight: 800;
+  letter-spacing: 0.01em;
   line-height: 1;
+  color: #fbfcff;
+  /* Puffy cloud: a soft lilac underside, then a wide warm haze. */
+  text-shadow:
+    0 3px 0 #cfc6ee,
+    0 6px 14px rgba(108, 155, 224, 0.35),
+    0 0 40px rgba(255, 255, 255, 0.55);
+  animation: drift 6s ease-in-out infinite;
 }
 
 .logo span {
-  color: var(--accent);
+  /* Same white cloud, its underside lit coral by the low sun. */
+  text-shadow:
+    0 3px 0 #f6a58f,
+    0 6px 14px rgba(238, 108, 91, 0.3),
+    0 0 40px rgba(255, 255, 255, 0.55);
+}
+
+@keyframes drift {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.title-card .sub,
+.title-card .cta {
+  font-family: 'Sniglet', system-ui, sans-serif;
+  color: #fbfcff;
+  text-shadow: 0 1px 2px rgba(63, 60, 94, 0.55), 0 1px 10px rgba(63, 60, 94, 0.4);
+}
+
+/* Controls: one faint line at the bottom of the screen. */
+.title-hint {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-b) + 14px);
+  padding: 0 20px;
+  color: #fbfcff;
+  opacity: 0.8;
+  text-shadow: 0 1px 6px rgba(63, 60, 94, 0.4);
 }
 
 .big {
@@ -132,13 +177,6 @@ body {
   font-size: 15px;
   opacity: 0.75;
   margin-top: 4px;
-}
-
-.tag {
-  font-size: 15px;
-  font-weight: 600;
-  margin-top: 6px;
-  opacity: 0.7;
 }
 
 .cta {
@@ -310,14 +348,15 @@ body {
   }
 }
 
-/* Wingsuit button: small, right edge, vertically centred, clear of the steering thumb. */
+/* Round touch buttons share the gear's look: frosted pastel disc, soft shadow, 52px.
+   Wingsuit: right edge, vertically centred, clear of the steering thumb. */
 #wing-btn {
   position: fixed;
   right: calc(var(--safe-r) + 18px);
   top: 50%;
-  width: 58px;
-  height: 58px;
-  margin-top: -29px;
+  width: 52px;
+  height: 52px;
+  margin-top: -26px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -326,23 +365,152 @@ body {
   background: var(--glass);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
-  box-shadow: 0 6px 24px rgba(63, 60, 94, 0.16);
-  color: #f47a32;
+  box-shadow: 0 6px 24px rgba(63, 60, 94, 0.14);
+  color: #e8805a; /* soft terracotta-coral glyph */
   pointer-events: auto;
   touch-action: none;
-  transition: background 0.15s, color 0.15s, transform 0.1s;
+  transition: background 0.2s, color 0.2s, transform 0.1s;
 }
 
+/* Wings open: filled coral disc, light glyph. */
 #wing-btn.on {
-  background: #f47a32;
-  color: #f7f8fc;
+  background: var(--accent);
+  color: #fff7f0;
+  box-shadow: 0 6px 24px rgba(238, 108, 91, 0.35);
 }
 
 #wing-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.94);
 }
 
 /* Hidden but keeps its space, so the remaining HUD item doesn't jump sides. */
 .invisible {
   visibility: hidden;
+}
+
+/* Nitro charge: a thin bar across the top centre, up for a moment when a jump adds to it. */
+#nitro-bar {
+  position: fixed;
+  top: calc(var(--safe-t) + 8px);
+  left: 50%;
+  width: min(240px, 44vw);
+  height: 3px;
+  margin-left: calc(min(240px, 44vw) / -2);
+  border-radius: 2px;
+  background: rgba(63, 60, 94, 0.2);
+  /* A faint dark outline: plain white vanishes against the pale sky and the snow. */
+  box-shadow: 0 0 0 1px rgba(63, 60, 94, 0.3), 0 0 10px rgba(63, 60, 94, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+#nitro-bar.show {
+  opacity: 1;
+}
+
+#nitro-bar i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), background 0.2s;
+}
+
+/* A brief bright flash of the fill each time a jump adds to it. */
+#nitro-bar.gain i {
+  animation: nitro-gain 0.5s ease-out;
+}
+
+/* Full: the fill turns cyan and the bar swells once. */
+#nitro-bar.full i {
+  background: var(--cyan);
+  box-shadow: 0 0 10px 1px rgba(92, 200, 215, 0.95);
+}
+
+#nitro-bar.full {
+  animation: nitro-full 0.7s ease-out;
+}
+
+@keyframes nitro-gain {
+  0% {
+    box-shadow: 0 0 14px 3px rgba(255, 255, 255, 1);
+    filter: brightness(1.25);
+  }
+  100% {
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+    filter: none;
+  }
+}
+
+@keyframes nitro-full {
+  40% {
+    transform: scaleY(2);
+    box-shadow: 0 0 0 1px rgba(92, 200, 215, 0.8), 0 0 18px 4px rgba(92, 200, 215, 0.7);
+  }
+}
+
+/* Nitro button: right edge, right above the wing button, only while the charge is full. */
+#nitro-btn {
+  position: fixed;
+  right: calc(var(--safe-r) + 18px);
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin-top: -92px; /* wing button's -26px, minus its height and a 14px gap */
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #36b0c2; /* a touch deeper than the palette cyan so the glyph reads on glass */
+  box-shadow: 0 0 0 2px rgba(92, 200, 215, 0.75), 0 0 0 0 rgba(92, 200, 215, 0.35), 0 6px 24px rgba(63, 60, 94, 0.14);
+  pointer-events: auto;
+  touch-action: none;
+  /* Pops in when the charge fills (display none -> grid restarts it), then breathes gently. */
+  animation: nitro-pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1), nitro-ready 2s ease-in-out 0.4s infinite;
+  transition: transform 0.1s;
+}
+
+#nitro-btn:active {
+  transform: scale(0.94);
+}
+
+#nitro-btn kbd {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 18px;
+  padding: 1px 4px;
+  border-radius: 7px;
+  background: var(--glass);
+  box-shadow: 0 2px 6px rgba(63, 60, 94, 0.14);
+  color: var(--ink);
+  font: 800 11px/16px system-ui, sans-serif;
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  #nitro-btn kbd {
+    display: none;
+  }
+}
+
+@keyframes nitro-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes nitro-ready {
+  50% {
+    box-shadow: 0 0 0 2px rgba(92, 200, 215, 0.75), 0 0 0 7px rgba(92, 200, 215, 0), 0 6px 24px rgba(63, 60, 94, 0.14);
+  }
 }

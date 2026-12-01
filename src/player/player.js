@@ -37,8 +37,11 @@ export class Player {
     this.touchTime = 0;
     this.freeTime = 0;
     this.ghost = 0;
+    this.nitro = 0; // 0..1 charge (see PHYS.nitro*)
+    this.nitroTime = 0; // s left of a nitro burn
+    this.airPeak = 0; // m: highest above the snow during the current air
 
-    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false, wingOpen: false, wingClose: false, proneRise: false, boost: 0 };
+    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false, wingOpen: false, wingClose: false, proneRise: false, boost: 0, nitroGain: 0, nitroStart: false };
 
     this.states = {
       ride: new RideState(this),
@@ -62,6 +65,8 @@ export class Player {
       grounded: true,
       wing: 0, // 0..1: how far the wingsuit is open (0 unless gliding)
       prone: false, // board dive: lying flat on the board
+      nitro: 0, // 0..1 charge
+      nitroBurn: 0, // 0..1 of the burn left (0 when not burning)
       above: 0, // m above the snow (0 while riding)
       tImpact: 99, // s until the current air reaches the snow (estimate)
       airTime: 0,
@@ -89,6 +94,9 @@ export class Player {
     this.pendingWing = false;
     this.wingTime = 0;
     this.boostTime = 0;
+    this.nitro = 0;
+    this.nitroTime = 0;
+    this.airPeak = 0;
     this.hf.normal(x, z, this.normal);
     this.setState('ride');
     this.clearEvents();
@@ -108,15 +116,22 @@ export class Player {
     e.launched = e.landed = e.ollie = e.bumped = e.wingOpen = e.wingClose = e.proneRise = false;
     e.landImpact = 0;
     e.boost = 0;
+    e.nitroGain = 0;
+    e.nitroStart = false;
   }
 
   /**
    * Advance with fixed physics steps.
-   * controls = { steer: -1..1, fwd: -1..1, action: bool, wing: bool }
-   * (action and wing are one-shots; states read this.fwd)
+   * controls = { steer: -1..1, fwd: -1..1, action: bool, wing: bool, nitro: bool }
+   * (action, wing and nitro are one-shots; states read this.fwd)
    */
   update(dt, controls) {
     this.clearEvents();
+    if (controls.nitro && this.nitro >= 1 && this.nitroTime <= 0) {
+      this.nitro = 0;
+      this.nitroTime = PHYS.nitroTime;
+      this.events.nitroStart = true;
+    }
     if (controls.action) this.pendingAction = true;
     if (controls.wing) this.pendingWing = true;
     this.acc += dt;
@@ -136,6 +151,11 @@ export class Player {
         }
       }
       this.state.step(PHYS.dt, controls.steer, action);
+      if (this.nitroTime > 0) {
+        this.nitroTime -= PHYS.dt;
+        // Burnt out over the board's top speed: carry it with the low drag (see RideState).
+        if (this.nitroTime <= 0) this.boostTime = Math.max(this.boostTime, PHYS.wingBoostHold);
+      }
       this.stateTime += PHYS.dt;
       this.acc -= PHYS.dt;
       n++;
@@ -226,6 +246,25 @@ export class Player {
     return true;
   }
 
+  /** m/s^2 of nitro push right now: full, fading out as the speed nears nitroMaxSpeed. */
+  nitroPush(speed) {
+    if (this.nitroTime <= 0) return 0;
+    return PHYS.nitroAccel * clamp((PHYS.nitroMaxSpeed - speed) / 8, 0, 1);
+  }
+
+  /** A landing: charge the nitro by how high the air went (see PHYS.nitroJump). */
+  chargeNitro() {
+    const peak = this.airPeak;
+    this.airPeak = 0;
+    if (this.wingTime > 0 || this.nitro >= 1) return;
+    const t = clamp((peak - PHYS.nitroJump[0]) / (PHYS.nitroJump[1] - PHYS.nitroJump[0]), 0, 1);
+    const gain = PHYS.nitroPerJump * t * t * (3 - 2 * t);
+    if (gain < 0.01) return;
+    const before = this.nitro;
+    this.nitro = Math.min(1, before + gain);
+    this.events.nitroGain = this.nitro - before;
+  }
+
   /** Height above the snow under the rider. */
   heightAbove() {
     return this.pos.y - this.hf.height(this.pos.x, this.pos.z);
@@ -259,6 +298,8 @@ export class Player {
     s.grounded = this.stateName === 'ride';
     s.wing = this.stateName === 'wingsuit' ? this.states.wingsuit.open : 0;
     s.prone = this.stateName === 'air' && this.states.air.prone;
+    s.nitro = this.nitro;
+    s.nitroBurn = this.nitroTime > 0 ? this.nitroTime / PHYS.nitroTime : 0;
     if (s.grounded) {
       s.above = 0;
       s.tImpact = 0;

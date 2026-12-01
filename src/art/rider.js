@@ -51,6 +51,10 @@ const UPPER_ARM = 0.26;
 const NECK = new THREE.Vector3(0.02, 1.22, 0);
 const PACK = new THREE.Vector3(-0.29, 1.2, 0);
 const TWIST = 0.5; // shoulders turned toward the nose, like a real rider
+// Pack thruster nozzles (bind pose, rider space): the mouths of the two vents under the
+// pack, firing down the back (-y). NitroJets emits from here.
+const JET_Y = 0.745;
+const JET_Z = 0.09;
 
 const C = {
   suit: PALETTE.riderSuit,
@@ -212,7 +216,7 @@ function buildGeometry() {
   add(rbox(0.2, 0.06, 0.36, 0.03), C.accent, B.spine, [PACK.x, 1.18, 0]);
   add(box(0.012, 0.22, 0.04), C.shade, B.spine, [PACK.x - 0.093, 0.97, -0.08]);
   add(box(0.012, 0.22, 0.04), C.shade, B.spine, [PACK.x - 0.093, 0.97, 0.08]);
-  for (const z of [-0.09, 0.09]) add(cyl(0.045, 0.05), C.dark, B.spine, [PACK.x, 0.775, z]);
+  for (const z of [-JET_Z, JET_Z]) add(cyl(0.045, 0.05), C.dark, B.spine, [PACK.x, JET_Y + 0.03, z]);
 
   // Hoses on their own bone so they can sway a little: pack -> collar, pack -> chest unit.
   add(tube([[-0.27, 1.19, -0.15], [-0.25, 1.31, -0.21], [-0.09, 1.31, -0.23], [0.0, 1.24, -0.16]], 0.028), C.dark, B.hose);
@@ -426,6 +430,14 @@ export class Rider {
     // WingTrails reads these.
     this.tipL = new THREE.Vector3();
     this.tipR = new THREE.Vector3();
+    // Jet nozzles in the spine bone's frame (from its inverse bind matrix), and their
+    // world positions / firing direction, refreshed while the nitro burns. NitroJets reads these.
+    const inv = mesh.skeleton.boneInverses[B.spine];
+    this.jetLocalL = new THREE.Vector3(PACK.x, JET_Y, -JET_Z).applyMatrix4(inv);
+    this.jetLocalR = new THREE.Vector3(PACK.x, JET_Y, JET_Z).applyMatrix4(inv);
+    this.jetL = new THREE.Vector3();
+    this.jetR = new THREE.Vector3();
+    this.jetDir = new THREE.Vector3(0, -1, 0);
     this.reset();
   }
 
@@ -501,9 +513,9 @@ export class Rider {
     this.mesh.position.set(0, -HIP_REST * f + 0.5 * this.sep, 0);
     this.up.lerp(grounded ? ps.normal : Y, 1 - Math.exp(-14 * dt)).normalize();
 
-    const carve = grounded ? -ps.steer * clamp(ps.speedFrac * 1.6, 0, 1) * 0.5 : 0;
+    const carve = grounded ? -ps.steer * clamp(ps.speedFrac * 1.6, 0, 1) * 0.6 : 0;
     const prevLean = this.lean;
-    this.lean = damp(this.lean, carve, 10, dt);
+    this.lean = damp(this.lean, carve, 13, dt);
     this.air = damp(this.air, grounded ? 0 : 1, 6, dt);
     this.twist = damp(this.twist, ps.steer * 0.18, 6, dt);
 
@@ -590,10 +602,17 @@ export class Rider {
     }
     this.root.quaternion.multiply(this._qR);
 
+    const jets = ps.nitroBurn > 0;
+    if (w > 0 || jets) this.root.updateMatrixWorld(true);
     if (w > 0) {
-      this.root.updateMatrixWorld(true);
       b[B.foreL].localToWorld(this.tipL.copy(TIP));
       b[B.foreR].localToWorld(this.tipR.copy(TIP));
+    }
+    if (jets) {
+      const sp = b[B.spine];
+      sp.localToWorld(this.jetL.copy(this.jetLocalL));
+      sp.localToWorld(this.jetR.copy(this.jetLocalR));
+      this.jetDir.set(0, -1, 0).transformDirection(sp.matrixWorld);
     }
   }
 

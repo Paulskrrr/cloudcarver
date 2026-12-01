@@ -23,8 +23,8 @@ export const PHYS = {
   slopeGain: 1.2,
 
   // Steering
-  turnRateLow: 2.1, // rad/s at low speed
-  turnRateHigh: 1.1, // rad/s at top speed
+  turnRateLow: 2.4, // rad/s at low speed (playtest: 2.1 turned in too late)
+  turnRateHigh: 1.3, // rad/s at top speed (was 1.1)
   fallLinePull: 2.6, // how strongly the board turns toward the fall line (keeps you in the gully)
   maxHeading: 1.35, // rad from straight downhill, prevents riding uphill
   stallSpeed: 3, // m/s: climbing below ~this (+6) the edge lets go and gravity turns you downhill
@@ -117,6 +117,20 @@ export const PHYS = {
   overSpeed: 56, // m/s (~200 km/h): landing cap after a dive or boost; ride drag bleeds anything over maxSpeed
   microAir: 0.22, // s; shorter airs are treated as bumps (no landing fx, trail continues)
 
+  // Nitro (E / the nitro button, once full). Good jumps charge it: each landing adds
+  // nitroPerJump x smoothstep(nitroJump) of the air's peak height above the snow, so a
+  // plain ollie on the flat (peaks ~1.7 m) or a small kicker (~2.5 m) earns ~nothing, a
+  // medium one (~4 m) nearly the full share, a large one, a drop, or an ollie off a small
+  // kicker the full share: about three good jumps fill it. Wingsuit flights don't count (they're jumps, not flights). Fired, the
+  // back jets push for nitroTime s: + nitroAccel m/s^2 along the travel direction (on the
+  // snow, in the air and in the wingsuit), fading out toward nitroMaxSpeed. Afterwards the
+  // usual over-top-speed low drag lets it bleed off. Sim: ~1 full charge per 1-1.6 km.
+  nitroPerJump: 0.4,
+  nitroJump: [2, 4.5], // m of peak height above the snow: none .. full share
+  nitroTime: 5, // s
+  nitroAccel: 16, // m/s^2
+  nitroMaxSpeed: 56, // m/s (~200 km/h, = overSpeed)
+
   // Props never end a run: touching one slides you around it, keeping this much speed.
   deflectKeep: 0.96,
   wallSlope: 0.9, // ground climbing steeper than this along the heading is a wall: glance off
@@ -191,8 +205,17 @@ export const WORLD = {
   stepLength: 18, // m
   stepMinD: 400,
 
-  kickerCell: 220, // at most one kicker per cell (ramp + landing + run-out must fit)
-  kickerChance: 0.85,
+  kickerCell: 160, // at most one kicker per cell (ramp + landing + run-out must fit)
+  kickerChance: 0.95,
+  // Three kicker sizes. len = ramp length (m), lip = slope of the lip relative to the
+  // run (the ramp is a parabola, so its height is lip * len / 2), hw = half-width (m).
+  // Peak air above the snow (track rider, no ollie): small ~1.5-2.5 m, medium ~3-4 m,
+  // large ~5-7 m. Landings stay soft: impact ~ sqrt(2 g peak), 12 m/s at 7 m.
+  kickerSizes: [
+    { name: 'small', weight: 0.4, len: [7, 9], lip: [0.1, 0.14], hw: [3.5, 4.5] },
+    { name: 'medium', weight: 0.35, len: [11, 14], lip: [0.17, 0.22], hw: [4.5, 5.5] },
+    { name: 'large', weight: 0.25, len: [16, 20], lip: [0.24, 0.3], hw: [5.5, 7] },
+  ],
   kickerSpread: 6, // max lateral offset from the track centre
   rollerCell: 260,
   rollerChance: 0.5,

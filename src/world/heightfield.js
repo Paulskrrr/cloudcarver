@@ -26,7 +26,10 @@ const SB = WORLD.sectionBlend;
 const SL = WORLD.slopeBlend;
 const WP = WORLD.trackWaypoint;
 const THW = WORLD.trackHalfWidth;
-const DROP = 3; // m: kicker backside drop
+const DROP = 3; // m: kicker backside drop (at least; big kickers drop over 1.5 x their height)
+const KS = WORLD.kickerSizes;
+const KS_TOTAL = KS.reduce((a, k) => a + k.weight, 0);
+const KS_MAXLEN = Math.max(...KS.map((k) => k.len[1]));
 const LANE = 70; // m after the lip kept free of props (the landing lane)
 const CACHE = 16; // direct-mapped feature caches (fixed size: no memory growth)
 const NONE = -0x80000000;
@@ -88,6 +91,8 @@ export class Heightfield {
     this.kLen = new Float32Array(CACHE);
     this.kH = new Float32Array(CACHE);
     this.kHW = new Float32Array(CACHE);
+    this.kSize = new Uint8Array(CACHE); // index into WORLD.kickerSizes
+    this.kDrop = new Float32Array(CACHE);
     // Roller params
     this.rKey = new Int32Array(CACHE);
     this.rOn = new Uint8Array(CACHE);
@@ -688,12 +693,17 @@ export class Heightfield {
     const i = k & (CACHE - 1);
     if (this.kKey[i] !== k) {
       const s = this.seed;
-      const len = 8 + hash3(s, k, 14) * 4;
-      const d0 = k * KC + 30 + hash3(s, k, 12) * (KC - 30 - len - LANE - 4);
+      // Size class by weight, then its ranges.
+      let pick = hash3(s, k, 17) * KS_TOTAL;
+      let size = 0;
+      while (size < KS.length - 1 && pick >= KS[size].weight) pick -= KS[size++].weight;
+      const ks = KS[size];
+      const len = ks.len[0] + hash3(s, k, 14) * (ks.len[1] - ks.len[0]);
+      const d0 = k * KC + 30 + hash3(s, k, 12) * (KC - 30 - KS_MAXLEN - LANE - 4);
       // Kickers sit where the track runs close to the fall line (they face downhill),
       // away from cliff bands and ledge passages.
       this._track(d0 + len);
-      const straight = Math.abs(this.tSlope) < 0.3;
+      const straight = Math.abs(this.tSlope) < 0.42;
       const on =
         k >= 1 && straight && hash3(s, k, 11) < WORLD.kickerChance && !this._nearCliff(d0 - 30, d0 + len + LANE) && !this._nearLedge(d0 - 30, d0 + len + LANE);
       this.kKey[i] = k;
@@ -701,14 +711,15 @@ export class Heightfield {
       this.kLen[i] = len;
       this.kD0[i] = d0;
       this.kU[i] = (hash3(s, k, 13) - 0.5) * 2 * WORLD.kickerSpread;
-      // Lip angle relative to the slope: ~7..18 deg. Keeps airs floaty (< 2 s) and
-      // landings soft even at top speed: impact ~= sqrt((v sin lipAngle)^2 + 2 g H),
-      // which drives the landing compression (see scripts/sim.mjs).
-      // Steep sections run at top speed, so their lips are a little gentler.
+      // Lip slope relative to the run, by size (WORLD.kickerSizes). Landings stay soft:
+      // impact ~= sqrt(2 g peak height), which drives the landing compression (see
+      // scripts/sim.mjs). Steep sections run at top speed, so their lips are a little gentler.
       const secSlope = this._slopeOf(Math.floor((d0 + len) / SC));
-      const lipSlope = (0.12 + hash3(s, k, 15) * 0.2) * (secSlope > S0 ? Math.max(0.5, 1 - 3 * (secSlope - S0)) : 1);
+      const lipSlope = (ks.lip[0] + hash3(s, k, 15) * (ks.lip[1] - ks.lip[0])) * (secSlope > S0 ? Math.max(0.5, 1 - 3 * (secSlope - S0)) : 1);
       this.kH[i] = (lipSlope * len) / 2;
-      this.kHW[i] = 3.5 + hash3(s, k, 16) * 2.5;
+      this.kHW[i] = ks.hw[0] + hash3(s, k, 16) * (ks.hw[1] - ks.hw[0]);
+      this.kSize[i] = size;
+      this.kDrop[i] = Math.max(DROP, 1.5 * this.kH[i]);
     }
     return i;
   }
@@ -761,13 +772,14 @@ export class Heightfield {
     if (this.kOn[i]) {
       const t = d - this.kD0[i];
       const len = this.kLen[i];
-      if (t >= 0 && t <= len + DROP) {
+      const drop = this.kDrop[i];
+      if (t >= 0 && t <= len + drop) {
         const lat = Math.abs(u - this.kU[i]);
         const hw = this.kHW[i];
         if (lat < hw) {
           const side = 1 - smoothstep(hw - 1.8, hw, lat);
           const q = t / len;
-          const prof = t <= len ? q * q : 1 - smoothstep(len, len + DROP, t);
+          const prof = t <= len ? q * q : 1 - smoothstep(len, len + drop, t);
           const w = prof * side;
           h += this.kH[i] * w;
           this.kickerWeight = w;
@@ -822,6 +834,7 @@ export class Heightfield {
         out.len = this.kLen[i];
         out.x = this.centerX(this.kD0[i] + this.kLen[i]) + this.kU[i];
         out.h = this.kH[i];
+        out.size = this.kSize[i];
         return out;
       }
     }

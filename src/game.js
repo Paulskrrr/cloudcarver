@@ -17,6 +17,9 @@ import { SnowPuffs } from './fx/snowPuffs.js';
 import { SnowEffects } from './fx/snowEffects.js';
 import { WindStreaks } from './fx/windStreaks.js';
 import { WingTrails } from './fx/wingTrails.js';
+import { NitroJets } from './fx/nitroJets.js';
+import { ChargeBurst } from './fx/chargeBurst.js';
+import { GameAudio } from './audio/audio.js';
 import { Hud } from './ui/hud.js';
 import { Settings } from './ui/settings.js';
 import { loadBest, saveBest } from './ui/storage.js';
@@ -50,11 +53,18 @@ export class Game {
     this.spray = new SnowEffects(this.puffs, this.hf, this.obstacles, quality);
     this.streaks = new WindStreaks(scene, quality, this.camera);
     this.wingTrails = new WingTrails(scene, this.rider, this.camera); // after the rider: reads its wing tips
-    this.visuals = [this.obstacles.landmarks, this.lighting, this.rider, this.trail, this.spray, this.puffs, this.streaks, this.wingTrails];
+    this.nitroJets = new NitroJets(scene, this.rider, quality); // after the rider: reads its jet nozzles
+    this.chargeBurst = new ChargeBurst(scene, quality);
+    this.visuals = [this.obstacles.landmarks, this.lighting, this.rider, this.trail, this.spray, this.puffs, this.streaks, this.wingTrails, this.nitroJets, this.chargeBurst];
 
     this.hud = new Hud();
     this.hud.bindWing(() => input.pressWing());
-    this.settings = new Settings((s) => this.hud.applySettings(s));
+    this.hud.bindNitro(() => input.pressNitro());
+    this.audio = new GameAudio();
+    this.settings = new Settings((s) => {
+      this.hud.applySettings(s);
+      this.audio.setEnabled(s.sound);
+    });
     this.best = loadBest();
     this.mode = 'title';
     this.saveTimer = 0;
@@ -81,13 +91,14 @@ export class Game {
     input.update(dt);
     const action = input.consumeAction();
     const wing = input.consumeWing();
+    const nitro = input.consumeNitro();
     const player = this.player;
 
     if (this.mode === 'title') {
       // An open settings panel swallows Space / taps, so a toggle never starts the ride.
       if (action && !this.settings.open) this.start();
     } else {
-      player.update(dt, { steer: input.steer, fwd: input.fwd, action, wing });
+      player.update(dt, { steer: input.steer, fwd: input.fwd, action, wing, nitro });
       this.saveTimer += dt;
       if (this.saveTimer > SAVE_EVERY) this.saveProgress();
     }
@@ -95,9 +106,10 @@ export class Game {
     const ps = player.snapshot;
     this.terrain.update(-player.pos.z, player.pos.x);
     for (const v of this.visuals) v.update(dt, ps);
+    this.audio.update(dt, ps);
     this.chase.update(dt, ps);
     this.sky.update(this.camera);
-    if (this.mode === 'playing') this.hud.update(ps, Math.max(this.best, Math.floor(ps.distance)));
+    if (this.mode === 'playing') this.hud.update(ps, Math.max(this.best, Math.floor(ps.distance)), dt);
   }
 
   /** Persist the best distance. Called periodically and when the page is hidden. */
@@ -118,6 +130,7 @@ export class Game {
   }
 
   dispose() {
+    this.audio.dispose();
     for (const v of this.visuals) v.dispose();
     this.sky.dispose();
     this.terrain.dispose();

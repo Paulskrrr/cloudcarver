@@ -30,7 +30,7 @@ export function saveBest(metres) {
 // Player settings. Unknown or missing keys fall back to the defaults, so adding a
 // setting later never breaks an older save.
 const SETTINGS_KEY = 'cloudcarver.settings';
-export const DEFAULT_SETTINGS = Object.freeze({ showDistance: true, showSpeed: true });
+export const DEFAULT_SETTINGS = Object.freeze({ showDistance: true, showSpeed: true, sound: true });
 
 export function loadSettings() {
   const s = { ...DEFAULT_SETTINGS };

@@ -692,10 +692,73 @@ failed to leave. Two causes, two fixes:
 - **Slope gravity gain** `slopeGain` 1.2 in `ride.js`: downhill pulls harder, climbs
   (banks, rollers, run-outs) bleed speed faster. Sim: average 90 -> 98 km/h, slowest
   48 -> 58 km/h, airs 90 -> 122 (track rider), max landing impact 14.8 -> 16-18 m/s.
+- **Quicker steering:** keys reach full steer in ~0.12 s (ramp 5 -> 8 /s), turn rates
+  2.1 / 1.1 -> 2.4 / 1.3 rad/s (low / top speed), carve lean 0.5 -> 0.6 rad and quicker.
+  Sim: the track rider is off the track 1% of the distance (was 2%), bumps 132 -> 117.
 - **Kicker lip trim removed** (`art/kickerTrim.js` and `hf.kickerLip`): the cyan edge
   line read as detached from the ramp. Kickers are just the coral ramp now.
 
+### Session 2i (2026-12-01): nitro
+- **Charge** (`Player.chargeNitro`, `PHYS.nitro*`): every landing adds
+  0.35 x smoothstep(2 m, 5 m) of the air's peak height above the snow (tracked in
+  `landIfDown`). A flat ollie (~1.7 m) earns nothing; wingsuit flights don't count.
+  Sim (track rider): ~1 full charge per 1.9 km.
+- **Fire** (E / the blue nitro button above the wing button, shown only while full):
+  5 s of +16 m/s^2 along the travel direction in every state, fading out toward
+  56 m/s; ride's speed cap lifts to 56 for the burn, then the low-drag hold lets it
+  bleed off. Sim: burns average ~190 km/h.
+- **Charge bar** (`#nitro-bar`, `Hud`): a 2 px white hairline at the top centre, shown
+  only when a jump adds charge; fills over 0.25 s, gone 0.5 s later.
+- **Jet flames** (`fx/nitroJets.js`, one Points draw call): blue pixel squares out of
+  the two pack nozzles (`Rider.jetL/R/jetDir`). Size and screen position snap to a
+  3 px grid and colour steps through 4 blues. Opaque, not additive: additive blue
+  washed out to white over the snow.
+
+### Session 2i, playtest follow-up
+- **Sky washing out in the board dive** (and any time past ~108 km/h): the speed blur
+  renders into a target, where three.js skips tone mapping, and its pass then applies
+  ACES to the whole frame, so the sky, the ridges and the fog colour (never tone mapped
+  on the direct path) went pale. `art/untone.js` holds the exact inverse of three's ACES:
+  while the blur renders, the sky and ridge shaders and the fog colour go through it
+  first. Measured: sky and horizon pixels are now identical on both paths; part-fogged
+  terrain differs a little (fog mixes before ACES there, after it on the direct path).
+- **Three kicker sizes** (`WORLD.kickerSizes`): small 7-9 m / lip 0.10-0.14, medium
+  11-14 m / 0.17-0.22, large 16-20 m / 0.24-0.30, wider as they grow; the backside drop
+  scales with height. Peak air above the snow, no ollie: ~2.5 / 4 / 7.4 m (an ollie at
+  the lip adds ~3 m). More of them: kickerCell 220 -> 160, chance 0.95, allowed where
+  the track is up to 0.42 off the fall line: ~1 per 430 m (was ~1 per 680 m).
+- **Why nitro never charged:** the old kickers rarely threw anyone 2 m above the snow,
+  so only cliffs counted. Now: + 0.4 x smoothstep(2, 4.5 m): about three medium / large
+  jumps fill it (sim: 1 per 1.7 km without ollies, 1 per 1.1 km with). The bar got a faint
+  dark outline: plain white vanished against the pale sky.
+
+### Session 2i, second playtest (built by three Sonnet subagents, reviewed)
+- **Nitro flames toned down** (~40% less visual mass: fewer, smaller, shorter, softer
+  core; pixel snapping and stepped ramp kept).
+- **Charge burst** (`fx/chargeBurst.js`, one Points call): a ring of pixel squares on the
+  snow plus rising sparkles on every charging landing, bigger when it fills.
+- **Buttons restyled** to the UI family: 52 px frosted-glass discs; wing glyph soft
+  terracotta (filled coral when open); nitro a cyan-ringed glass disc with a pop-in and
+  a slow breathing ring. Charge bar 3 px, holds 1 s, flashes on each gain, turns cyan and
+  swells once when full.
+- **Sound** (`audio/audio.js`, Web Audio, all synthesized, no assets): wind by speed
+  (brighter in the air, flutter in the wingsuit), carve hiss on the snow, nitro roar;
+  one-shots for ollie, landing (by impact), prop bump, wings open / close, nitro ignition,
+  a chime per charge and an arpeggio when full. "Sound" toggle in Settings (on by
+  default); muted while the page is hidden. Starts on the first key / tap.
+- **Flight sound fix** (playtest: "sounds like a helicopter"): the wingsuit wind had a
+  steady 7 Hz amplitude LFO (a rotor beat) and the noise looped every 2 s with a seam.
+  Now: no LFO; slow irregular gusts (sines at 1.43 and 3.71 rad/s, +-14%) on level and
+  brightness, slower smoothing (0.25-0.3 s), a soft high "rush" band while airborne, and
+  8 s noise loops with DC removed and a 0.3 s equal-power crossfade at the seam.
+
 ### Not verified
+- **Sound by ear:** levels and timbres are first guesses; checked only that the context
+  runs and nothing throws.
+- **The new kicker sizes by eye** (large ones are 2.4-3 m tall): checked in the sim
+  only, the browser pane was hidden.
+- **Nitro flames by eye at full frame rate:** checked only in a hidden, ~12 fps
+  browser pane (flames render blue and trail; HUD bar / button checked via JS).
 - **Landmarks on phones:** up to ~1.3k triangles each, most kits hidden most of the
   time; not measured on a device.
 - **Speed blur on phones**: one extra full-screen pass at >108 km/h. If it costs
