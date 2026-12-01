@@ -80,4 +80,4 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => game.saveProgress());
 
-if (debug) window.__downhill = { game, renderer, quality };
+if (debug) window.__cloudcarver = { game, renderer, quality };

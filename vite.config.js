@@ -14,8 +14,8 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Downhill',
-        short_name: 'Downhill',
+        name: 'Cloudcarver',
+        short_name: 'Cloudcarver',
         description: 'A calm, endless downhill snowboard ride.',
         id: '/',
         start_url: '/',

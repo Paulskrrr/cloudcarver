@@ -1,8 +1,8 @@
-# Downhill — Dev notes
+# Cloudcarver — Dev notes
 
-Project folder: `Cloudcarver`. The game is still called "Downhill" (title, manifest,
-README); rename in `index.html`, `vite.config.js` and `README.md` if Cloudcarver is
-the intended name.
+The game was called "Downhill" in the first two passes (commit history); it was
+renamed to Cloudcarver in session 1c. The best score moved from the localStorage key
+`downhill.best` to `cloudcarver.best` (migrated on first read).
 
 ## Design pillars
 
@@ -99,6 +99,14 @@ landing zones (see git history).
   touch tap / drag). `npm run sim`: 12 seeds x 2.5 km, slowest speed after start
   58 km/h, all landings soft, 146 prop deflections, no stalls.
 - PWA config unchanged except colours; offline reload was verified in session 1.
+
+### Session 1c (2026-12-01): rename to Cloudcarver
+Title, logo, manifest name, iOS home-screen title, package name, README, debug handle
+(`window.__cloudcarver` with `?debug`), localStorage key (with migration).
+Fixed: the kicker-lip trim pool used `-1` as its "empty slot" marker, which is also
+the first real cell index at the start of a run, so one slot kept its identity matrix
+and drew a stray cyan capsule at the start point. Now uses a non-reachable sentinel
+and zero-scales every slot at construction.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to

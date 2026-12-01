@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { WORLD } from '../config.js';
 
 const POOL = 4;
+// "Slot empty" marker. Must not be a reachable cell index: k = -1 is real at the start.
+const NONE = -0x80000000;
 
 export class KickerTrim {
   constructor(scene, heightfield, mats) {
@@ -14,14 +16,16 @@ export class KickerTrim {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
-    this.keys = new Int32Array(POOL).fill(-1);
+    this.keys = new Int32Array(POOL).fill(NONE);
     this._lip = {};
     this._m = new THREE.Matrix4();
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    // InstancedMesh starts with identity matrices: hide every slot until it's assigned.
+    for (let i = 0; i < POOL; i++) this.mesh.setMatrixAt(i, this._zero);
   }
 
   reset() {
-    this.keys.fill(-1);
+    this.keys.fill(NONE);
   }
 
   update(dt, ps) {
