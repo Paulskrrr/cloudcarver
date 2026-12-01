@@ -10,8 +10,10 @@ export class Hud {
     this.fps = $('hud-fps');
     this.title = $('title');
     this.titleBest = $('title-best');
+    this.wingBtn = $('wing-btn');
     this.lastDist = this.lastSpeed = this.lastBest = -1;
-    const touch = matchMedia('(pointer: coarse)').matches;
+    this.lastWing = null;
+    const touch = (this.touch = matchMedia('(pointer: coarse)').matches);
     for (const el of document.querySelectorAll('[data-hint]')) {
       el.textContent = touch ? el.dataset.touch : el.dataset.keys;
     }
@@ -21,12 +23,24 @@ export class Hud {
     this.titleBest.textContent = best > 0 ? `Best ${best} m` : '';
     this.title.classList.remove('hidden');
     this.hud.classList.add('hidden');
+    this.wingBtn.classList.add('hidden');
+  }
+
+  /** The touch wing button calls `onPress` on pointerdown (no wait for the click). */
+  bindWing(onPress) {
+    this.wingBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); // no focus, no synthetic click, no text selection
+      e.stopPropagation();
+      onPress();
+    });
   }
 
   showPlaying() {
     this.title.classList.add('hidden');
     this.hud.classList.remove('hidden');
+    this.wingBtn.classList.toggle('hidden', !this.touch);
     this.lastDist = this.lastSpeed = this.lastBest = -1;
+    this.lastWing = null;
   }
 
   update(ps, best) {
@@ -39,6 +53,12 @@ export class Hud {
     if (s !== this.lastSpeed) {
       this.speed.textContent = `${s} km/h`;
       this.lastSpeed = s;
+    }
+    const wing = ps.state === 'wingsuit';
+    if (wing !== this.lastWing) {
+      this.wingBtn.classList.toggle('on', wing);
+      this.wingBtn.setAttribute('aria-pressed', String(wing));
+      this.lastWing = wing;
     }
     if (best !== this.lastBest) {
       this.bestEl.textContent = best > 0 ? `best ${best} m` : '';

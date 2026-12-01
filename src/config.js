@@ -10,7 +10,13 @@ export const PHYS = {
   dragQuad: 0.0031,
   turnDrag: 0.05, // extra decel per unit of |steer| per m/s
   refTopSpeed: 28,
-  maxSpeed: 32,
+  maxSpeed: 44, // ~158 km/h: only a tuck on a steep pitch gets near it
+  // W / S on the board. Tuck: drag x (1 - tuckDrag) at full tuck (cruise slope settles
+  // near 38 m/s instead of 28). Brake: extra deceleration, fading out at low speed so
+  // braking can slow you right down but never stops the run.
+  tuckDrag: 0.45,
+  brakeDecel: 7, // m/s^2 at full brake
+  brakeFloor: [4, 10], // m/s: brake fades in between these speeds
   startSpeed: 7,
 
   // Steering
@@ -19,6 +25,11 @@ export const PHYS = {
   fallLinePull: 2.6, // how strongly the board turns toward the fall line (keeps you in the gully)
   maxHeading: 1.35, // rad from straight downhill, prevents riding uphill
   stallSpeed: 3, // m/s: climbing below ~this (+6) the edge lets go and gravity turns you downhill
+  // Never a dead stop: below creepSpeed the rider skates on (back-foot pushes), up to
+  // creepAccel against the slope, so a dip too shallow to see can't hold them. The
+  // heading clamp keeps it pointing downhill, so it always leads out toward the fall line.
+  creepSpeed: 2.5, // m/s
+  creepAccel: 4, // m/s^2
 
   // Air
   launchEps: 0.002, // m the ballistic path must clear the ground by to go airborne
@@ -34,6 +45,73 @@ export const PHYS = {
   airTurnRate: 0.6,
   airDrag: 0.0009,
   landingRetention: 0.97,
+
+  // Wingsuit (Q / the wing button). A point-mass glider: lift perpendicular to the
+  // velocity (in the vertical plane), drag against it, both ~ v^2. Lift does no work,
+  // so diving and pulling up trades height for speed and back: only drag loses energy.
+  // Glide ratio wingLift / wingDrag = 3.15 (a 0.317 glide slope). What you feel is the
+  // sink relative to the snow: ~0.4 m/s over a cruise slope (0.30), climbing away over
+  // a steep one (0.50), down quickly over flats (0.15). Steady glide ~26 m/s (93 km/h).
+  // Playtests: 2.4 "falls too quickly". The flip side of a glide this flat: flights can
+  // last minutes (the soft ceiling below keeps them near the terrain).
+  wingLift: 0.014,
+  wingDrag: 0.00444,
+  wingMaxLift: 3.2, // x g: how hard a pull-out can turn the flight path upward
+  // Soft ceiling: lift fades by up to wingCeilingCut between these heights above the
+  // snow, so a long glide or a held flare settles at ~30-55 m instead of climbing
+  // hundreds of metres over steep stretches. Swoops low down are unaffected.
+  wingCeiling: [25, 70], // m above the snow
+  wingCeilingCut: 0.6,
+  wingOpenTime: 0.35, // s for the wings to fill; lift and drag ramp in with them
+  wingTurnRate: 1.3, // rad/s
+  wingBank: 0.9, // rad of visual bank at full steer
+  // In the air (wingsuit, and ballistic after folding) you may turn further off the fall
+  // line than on the board (maxHeading 1.35): 2.1 rad (~120 deg) lets you cut across the
+  // valley and over its walls. Landing clamps back to maxHeading.
+  // W / S in the wingsuit, multipliers at full input: lift x (1 - diveLift) or
+  // x (1 + flareLift), drag likewise.
+  // Dive: lift x -0.35, drag x 0.6: the suit pushes the flight path down, so full W
+  // tips a glide over to ~60 deg in 2 s and straight down in ~4 s (the push fades out
+  // near vertical). Playtests: x 0.15, then x 0.03, were not steep enough.
+  // Flare: lift x 2.1, drag x 1.15: mostly lift, so pulling out of a dive turns the
+  // speed into height (free air: a 5 s dive then an 8 s flare climbs ~26 m off its low
+  // point). Held, it slows to a floaty ~20 m/s glide sinking ~4 m/s.
+  // Playtest: flare drag x 2.3 braked harder than gravity at dive speed: no rise.
+  diveLift: 1.35,
+  diveDrag: 0.4,
+  flareLift: 1.1,
+  flareDrag: 0.15,
+  // Touching down from the wingsuit (still flying, or folded earlier in the same air)
+  // throws the rider forward: + wingLandBoost m/s, scaled by flight time between
+  // wingBoostTime (so an ollie + Q spam on the snow earns almost nothing), capped at
+  // maxSpeed. For wingBoostHold s afterwards drag is cut (x 0.4, easing back), so the
+  // boost carries instead of bleeding off in a second or two.
+  wingLandBoost: 14, // m/s (~50 km/h)
+  wingBoostTime: [1.5, 4], // s of wingsuit flight for none .. full boost
+  wingBoostHold: 3, // s
+  wingPitch: 1.0, // rad of visual nose-down at full dive (nose-up at full flare: 0.5)
+  wingMaxHeading: 2.1,
+
+  // Board dive: folding the wings high above the snow (Q again, at least proneMinHeight
+  // up) lays the rider flat on the board, holding its rails. A streamlined, fast-sinking
+  // glider: little lift, very little drag and extra gravity, so it drops much quicker
+  // than the wingsuit but turns that drop into speed (~150-190 km/h). W / S steepen /
+  // flatten it with the wingsuit's dive / flare multipliers. proneRise s before impact
+  // (or below proneRise m) the rider gets up into a deep squat for the landing.
+  proneMinHeight: 9, // m above the snow
+  proneLift: 0.009,
+  proneDrag: 0.0018,
+  proneMaxLift: 0.85, // x g
+  proneGravity: 1.4, // x g
+  // Streamlined on the board it accelerates forward on top of what the drop gives
+  // (a gamey push: gravity alone only adds ~4 m/s per second in a shallow dive),
+  // fading out between these horizontal speeds.
+  proneThrust: 3, // m/s^2
+  proneThrustFade: [38, 54], // m/s
+  proneTurnRate: 0.9, // rad/s
+  proneRise: [0.6, 2.5], // s to impact, m above the snow
+  diveCarry: 0.6, // share of the total speed a landing out of the wingsuit keeps at least
+  overSpeed: 56, // m/s (~200 km/h): landing cap after a dive or boost; ride drag bleeds anything over maxSpeed
   microAir: 0.22, // s; shorter airs are treated as bumps (no landing fx, trail continues)
 
   // Props never end a run: touching one slides you around it, keeping this much speed.
@@ -116,6 +194,12 @@ export const WORLD = {
   rollerCell: 260,
   rollerChance: 0.5,
   safeStart: 90, // no corridor obstacles before this distance
+  // Landmarks (world/landmarks.js): rare one-off set pieces, at most one per chunk.
+  // chance = share of chunks that roll one; weights pick which (each ~every 3-4 km).
+  // A roll whose piece finds no valid spot in the chunk leaves it empty.
+  landmarkChance: 0.22,
+  landmarkMinD: 220, // m: none in the first stretch
+  landmarkWeights: { lift: 1.5, hut: 1.5, chapel: 1, igloo: 1, snowman: 1, snowcat: 1, cairn: 1, watchtower: 1, arch: 0.9, balloon: 1 },
 };
 
 export const CAMERA = {
@@ -137,4 +221,12 @@ export const CAMERA = {
   height: 2.6,
   heightBoost: 0.7,
   minClearance: 1.1, // m above terrain
+  lagSpeed: 27, // m/s: the follow lag stops growing past this speed (dives, boosts)
+  diveLagSpeed: 10, // m/s: the same in the board dive (the camera closes in)
+  wingDist: 0.6, // m further back while the wingsuit is open
+  wingHeight: 1.5, // m higher: look down onto the back and the spread wings
+  // Buffeting at high speed (wind), fading in between these speeds (m/s).
+  buffetSpeed: [34, 56],
+  buffet: 0.025, // m
+  buffetRoll: 0.006, // rad
 };

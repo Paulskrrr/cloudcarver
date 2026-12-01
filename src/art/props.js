@@ -172,7 +172,7 @@ export function buildShrubGeometry() {
 }
 
 /** A displaced icosahedron (non-indexed, position only), placed and scaled. */
-function rockPiece(detail, seed, amp, sx, sy, sz, ox, oy, oz, lean) {
+export function rockPiece(detail, seed, amp, sx, sy, sz, ox, oy, oz, lean) {
   const g = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute('uv');
   g.deleteAttribute('normal');

@@ -36,6 +36,16 @@ export const PALETTE = {
   riderAccent: 0xf47a32, // orange panels, cuffs, stripes, helmet trim
   riderBoard: 0xf0702a, // orange snowboard deck
   riderDark: 0x4a4766, // soles, highbacks, hoses, chest readout
+  wing: 0xf47a32, // wingsuit membrane (the suit's orange)
+  wingEdge: 0xd8561f, // its trailing edge, a shade deeper
+
+  // Landmarks (world/landmarks.js). Not in the spec palette: warm, muted, inside it.
+  wood: 0xa8775c, // log walls, poles
+  woodDark: 0x6e4f48, // roof boards, doors, frames
+  stone: 0x9a93ad, // plinths, chimneys (a light slate-violet)
+  plaster: 0xf1e7da, // chapel walls, balloon cream gores
+  steel: 0x7b7f9e, // lift towers and chairs
+  glow: 0xffc27a, // lit windows, headlights
 };
 
 export const LIGHT = {

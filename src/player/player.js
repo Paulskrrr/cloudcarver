@@ -1,6 +1,6 @@
 // Player = physics body + state machine. States live in ./states and share this
-// object's data. Adding wingsuit / parachute later means adding a state class and
-// a transition into it (e.g. from AirState), nothing else.
+// object's data: ride (on the snow), air (ballistic) and wingsuit (gliding). Adding a
+// parachute later means adding a state class and a transition into it, nothing else.
 //
 // Cloudcarver is a calm runner: there is no fail state. Landings always succeed and
 // props deflect the rider instead of stopping the run.
@@ -9,6 +9,7 @@ import { PHYS } from '../config.js';
 import { clamp } from '../core/math.js';
 import { RideState } from './states/ride.js';
 import { AirState } from './states/air.js';
+import { WingsuitState } from './states/wingsuit.js';
 
 export class Player {
   constructor(heightfield, obstacles) {
@@ -21,10 +22,14 @@ export class Player {
     this.heading = 0; // yaw from straight downhill (-z); + = toward +x
     this.speed = 0; // horizontal speed while riding
     this.steer = 0;
+    this.fwd = 0; // W / S axis: + tuck / dive, - brake / flare
     this.airTime = 0;
+    this.wingTime = 0; // s in the wingsuit during the current air (landing boost)
+    this.boostTime = 0; // s left of the landing boost's low drag
     this.stateTime = 0;
     this.startD = 0;
     this.pendingAction = false;
+    this.pendingWing = false;
     this.acc = 0;
     this._grad = { x: 0, z: 0 };
     this._push = { x: 0, z: 0 };
@@ -33,11 +38,12 @@ export class Player {
     this.freeTime = 0;
     this.ghost = 0;
 
-    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false };
+    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false, wingOpen: false, wingClose: false, proneRise: false, boost: 0 };
 
     this.states = {
       ride: new RideState(this),
       air: new AirState(this),
+      wingsuit: new WingsuitState(this),
     };
     this.state = null;
     this.stateName = '';
@@ -50,9 +56,14 @@ export class Player {
       normal: this.normal,
       heading: 0,
       steer: 0,
+      fwd: 0,
       speed: 0,
       speedFrac: 0,
       grounded: true,
+      wing: 0, // 0..1: how far the wingsuit is open (0 unless gliding)
+      prone: false, // board dive: lying flat on the board
+      above: 0, // m above the snow (0 while riding)
+      tImpact: 99, // s until the current air reaches the snow (estimate)
       airTime: 0,
       stateTime: 0,
       distance: 0,
@@ -75,6 +86,9 @@ export class Player {
     this.freeTime = 0;
     this.ghost = 0;
     this.pendingAction = false;
+    this.pendingWing = false;
+    this.wingTime = 0;
+    this.boostTime = 0;
     this.hf.normal(x, z, this.normal);
     this.setState('ride');
     this.clearEvents();
@@ -91,20 +105,36 @@ export class Player {
 
   clearEvents() {
     const e = this.events;
-    e.launched = e.landed = e.ollie = e.bumped = false;
+    e.launched = e.landed = e.ollie = e.bumped = e.wingOpen = e.wingClose = e.proneRise = false;
     e.landImpact = 0;
+    e.boost = 0;
   }
 
-  /** Advance with fixed physics steps. controls = { steer: -1..1, action: bool } */
+  /**
+   * Advance with fixed physics steps.
+   * controls = { steer: -1..1, fwd: -1..1, action: bool, wing: bool }
+   * (action and wing are one-shots; states read this.fwd)
+   */
   update(dt, controls) {
     this.clearEvents();
     if (controls.action) this.pendingAction = true;
+    if (controls.wing) this.pendingWing = true;
     this.acc += dt;
     let n = 0;
     while (this.acc >= PHYS.dt && n < PHYS.maxSubsteps) {
       const action = this.pendingAction;
       this.pendingAction = false;
       this.steer = controls.steer;
+      this.fwd = controls.fwd || 0;
+      if (this.pendingWing) {
+        this.pendingWing = false;
+        if (this.toggleWing()) {
+          this.stateTime += PHYS.dt;
+          this.acc -= PHYS.dt;
+          n++;
+          continue;
+        }
+      }
       this.state.step(PHYS.dt, controls.steer, action);
       this.stateTime += PHYS.dt;
       this.acc -= PHYS.dt;
@@ -112,6 +142,22 @@ export class Player {
     }
     if (n === PHYS.maxSubsteps) this.acc = 0; // fell too far behind: drop time instead of spiralling
     this.writeSnapshot();
+  }
+
+  /**
+   * Wingsuit key: open the wings in the air, fold them in flight. On the snow it pops an
+   * ollie and opens them straight away. Returns true if that took this physics step.
+   */
+  toggleWing() {
+    if (this.stateName === 'wingsuit') {
+      this.events.wingClose = true;
+      this.setState('air', { resume: true, prone: this.heightAbove() > PHYS.proneMinHeight });
+      return false; // the air state flies this step
+    }
+    const fromSnow = this.stateName === 'ride';
+    if (fromSnow) this.state.step(PHYS.dt, this.steer, true); // the ollie step: sets the pop, leaves us in 'air'
+    this.setState('wingsuit');
+    return fromSnow;
   }
 
   /**
@@ -171,12 +217,30 @@ export class Player {
     // or squeezing between two boulders must never grind the rider to a halt.
     const hs = this.touching ? hs0 : hs0 * PHYS.deflectKeep;
     this.touching = true;
-    this.heading = clamp(Math.atan2(this.vel.x, -this.vel.z), -PHYS.maxHeading, PHYS.maxHeading);
+    const lim = this.stateName === 'ride' ? PHYS.maxHeading : PHYS.wingMaxHeading;
+    this.heading = clamp(Math.atan2(this.vel.x, -this.vel.z), -lim, lim);
     this.speed = hs;
     this.vel.x = Math.sin(this.heading) * hs;
     this.vel.z = -Math.cos(this.heading) * hs;
     this.events.bumped = true;
     return true;
+  }
+
+  /** Height above the snow under the rider. */
+  heightAbove() {
+    return this.pos.y - this.hf.height(this.pos.x, this.pos.z);
+  }
+
+  /**
+   * Rough time until the snow comes up to meet the rider: the gap over the closing speed
+   * (falling speed relative to the ground sloping away underneath), with gravity.
+   */
+  timeToGround(above) {
+    const grad = this.hf.gradient(this.pos.x, this.pos.z, this._grad);
+    const closing = -(this.vel.y - (grad.x * this.vel.x + grad.z * this.vel.z));
+    const g = PHYS.g;
+    // above = closing*t + g/2 t^2 (lift ignored)
+    return (-closing + Math.sqrt(Math.max(0, closing * closing + 2 * g * Math.max(0, above)))) / g;
   }
 
   get distance() {
@@ -189,9 +253,19 @@ export class Player {
     s.state = this.stateName;
     s.heading = this.heading;
     s.steer = this.steer;
+    s.fwd = this.fwd;
     s.speed = sp;
     s.speedFrac = clamp(sp / PHYS.refTopSpeed, 0, 1.3);
     s.grounded = this.stateName === 'ride';
+    s.wing = this.stateName === 'wingsuit' ? this.states.wingsuit.open : 0;
+    s.prone = this.stateName === 'air' && this.states.air.prone;
+    if (s.grounded) {
+      s.above = 0;
+      s.tImpact = 0;
+    } else {
+      s.above = this.heightAbove();
+      s.tImpact = this.timeToGround(s.above);
+    }
     s.airTime = this.airTime;
     s.stateTime = this.stateTime;
     s.distance = this.distance;

@@ -2,6 +2,14 @@
 // d in [k*L, (k+1)*L] and always lives in slot (k mod count), so recycling the
 // rear chunk to the front is just "rewrite this slot's vertex buffers".
 // No allocations after construction.
+//
+// Columns: the valley itself (±W/2 around hf.valleyX, dense in the middle), then
+// `terrainOuterCols` coarser columns on each side out over the hills beyond the rim
+// (heightfield "outer land"), so flying over a wall shows land, not sky. The outer
+// columns follow a layout: by default they reach just past the fog from the valley;
+// when the rider flies far out to one side, that side's columns stretch out past them
+// and bunch up around them. A layout change rebuilds every chunk at once (adjacent
+// chunks must share a layout or their outer edges crack); hysteresis keeps it rare.
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import { PALETTE } from '../art/palette.js';
@@ -20,6 +28,11 @@ const COL = {
 // edge passes through cool shadow instead of a muddy pink lerp.
 const SCREE = COL.shade.clone().lerp(COL.slate, 0.45);
 
+const OUTER_SAMPLES = 256; // resolution of the outer-column placement
+const FOLLOW_FROM = 150; // m past the rim before the outer columns start following the rider
+const FOLLOW_STEP = 200; // m the rider must move from the focus before it re-centres
+const SKIRT = 12; // m the seam skirts hang below a chunk's front and back edges
+
 const GROUND_KEYS = Object.keys(WORLD.grounds);
 const G_GROOMED = GROUND_KEYS.indexOf('groomed');
 const G_POWDER = GROUND_KEYS.indexOf('powder');
@@ -37,22 +50,37 @@ export class Terrain {
     this.behind = quality.chunksBehind;
     this.count = quality.chunksBehind + 1 + quality.chunksAhead;
 
-    const vx = this.nx + 1;
+    this.M = quality.terrainOuterCols;
+    const vx = (this.vx = this.nx + 1 + 2 * this.M);
     const vz = this.nz + 1;
-    this.vertsPerChunk = vx * vz;
+    // + two skirt rows (copies of the first and last row, hung SKIRT m lower): when the
+    // outer layout changes, chunks are rebuilt a few per frame, and for those frames
+    // neighbours disagree along their shared edge; the skirts fill that seam.
+    this.vertsPerChunk = vx * vz + 2 * vx;
+    this.gen = 0; // bumped on every layout change; chunks remember the gen they were built with
+    this.fogFar = quality.fogFar;
 
-    // Column x positions: dense in the middle (corridor + kickers), sparse on the far walls.
-    this.xs = new Float32Array(vx + 2);
-    for (let i = -1; i <= vx; i++) {
+    // Valley columns: dense in the middle (corridor + kickers), sparse on the walls.
+    this.inner = new Float32Array(this.nx + 1);
+    for (let i = 0; i <= this.nx; i++) {
       const s = (i / this.nx) * 2 - 1;
-      this.xs[i + 1] = (this.W / 2) * (0.35 * s + 0.65 * s * s * s);
+      this.inner[i] = (this.W / 2) * (0.35 * s + 0.65 * s * s * s);
     }
+    this.rimSpacing = this.inner[this.nx] - this.inner[this.nx - 1];
+    // Column x positions (from the valley centre) incl. a border column each side.
+    this.xs = new Float32Array(vx + 2);
+    this.outerL = new Float32Array(this.M);
+    this.outerR = new Float32Array(this.M);
+    this.cdf = new Float32Array(OUTER_SAMPLES + 1);
+    this.layout = { extL: 0, focL: -1, extR: 0, focR: -1 };
+    this.setLayout(this.defaultExt(), -1, this.defaultExt(), -1);
 
     // Shared index buffer for every chunk.
-    const idx = new Uint32Array(this.nx * this.nz * 6);
+    const quadsX = vx - 1;
+    const idx = new Uint32Array(quadsX * this.nz * 6);
     let p = 0;
     for (let j = 0; j < this.nz; j++) {
-      for (let i = 0; i < this.nx; i++) {
+      for (let i = 0; i < quadsX; i++) {
         const a = j * vx + i;
         const b = a + 1;
         const c = a + vx;
@@ -61,7 +89,23 @@ export class Terrain {
         idx[p++] = b; idx[p++] = d; idx[p++] = c;
       }
     }
-    this.index = new THREE.BufferAttribute(idx, 1);
+    // Skirts, both windings (seen from either side of the seam).
+    const s0 = vx * vz; // skirt under row 0
+    const s1 = s0 + vx; // skirt under row nz
+    const last = this.nz * vx;
+    const skirt = new Uint32Array(quadsX * 2 * 12);
+    let q = 0;
+    for (const [top, bot] of [[0, s0], [last, s1]]) {
+      for (let i = 0; i < quadsX; i++) {
+        const a = top + i, b = a + 1, c = bot + i, d = c + 1;
+        skirt[q++] = a; skirt[q++] = c; skirt[q++] = b; skirt[q++] = b; skirt[q++] = c; skirt[q++] = d;
+        skirt[q++] = a; skirt[q++] = b; skirt[q++] = c; skirt[q++] = b; skirt[q++] = d; skirt[q++] = c;
+      }
+    }
+    const all = new Uint32Array(idx.length + skirt.length);
+    all.set(idx);
+    all.set(skirt, idx.length);
+    this.index = new THREE.BufferAttribute(all, 1);
 
     // Height scratch grid with a 1-vertex border so normals are seamless across chunks.
     this.hgrid = new Float32Array((vx + 2) * (vz + 2));
@@ -88,14 +132,101 @@ export class Terrain {
       mesh.receiveShadow = true;
       mesh.castShadow = quality.terrainCastShadow;
       scene.add(mesh);
-      this.chunks.push({ mesh, geo, k: null, slot: s });
+      this.chunks.push({ mesh, geo, k: null, gen: -1, slot: s });
     }
     this.gw = new Float32Array(GROUND_KEYS.length);
     // Groomer "corduroy": bands parallel to the track, at least 4 columns per period
     // so they never alias (desktop 3.5 m, mobile 7 m: about one groomer pass).
-    const colSpacing = (this.xs[vx >> 1] - this.xs[(vx >> 1) - 1]) || 1;
+    const mid = this.nx >> 1;
+    const colSpacing = (this.inner[mid + 1] - this.inner[mid]) || 1;
     this.cordK = (2 * Math.PI) / Math.max(3.5, 4 * colSpacing);
     this.lastBuildMs = 0;
+  }
+
+  /** Outer reach beyond the rim with the rider in the valley: just past the fog. */
+  defaultExt() {
+    return this.fogFar + 120;
+  }
+
+  /**
+   * Place the outer columns. Per side: ext = how far past the rim they reach, foc = the
+   * rider's distance past the rim to bunch columns around (-1: none, bunch at the rim).
+   * Column density ~ 1 / (s0 + 0.22 * distance from the focus), normalised to exactly M
+   * columns, so spacing starts near the valley's rim spacing and grows with distance.
+   */
+  setLayout(extL, focL, extR, focR) {
+    const L = this.layout;
+    L.extL = extL; L.focL = focL; L.extR = extR; L.focR = focR;
+    this.outerCols(extL, focL, this.outerL);
+    this.outerCols(extR, focR, this.outerR);
+    const { M, nx, xs, inner } = this;
+    const R = this.W / 2;
+    // xs[1 .. vx]: left outer (far to near), valley, right outer (near to far).
+    for (let i = 0; i < M; i++) xs[1 + i] = -R - this.outerL[M - 1 - i];
+    for (let i = 0; i <= nx; i++) xs[1 + M + i] = inner[i];
+    for (let i = 0; i < M; i++) xs[1 + M + nx + 1 + i] = R + this.outerR[i];
+    const vx = this.vx;
+    xs[0] = 2 * xs[1] - xs[2];
+    xs[vx + 1] = 2 * xs[vx] - xs[vx - 1];
+  }
+
+  outerCols(ext, foc, out) {
+    const M = out.length;
+    if (!M) return;
+    const cdf = this.cdf;
+    const s0 = this.rimSpacing;
+    const far = foc > this.fogFar; // rim out of sight: don't spend columns on it
+    let acc = 0;
+    cdf[0] = 0;
+    for (let k = 1; k <= OUTER_SAMPLES; k++) {
+      const e = (ext * (k - 0.5)) / OUTER_SAMPLES;
+      const dist = foc < 0 ? e : far ? Math.abs(e - foc) : Math.min(e, Math.abs(e - foc));
+      acc += ext / OUTER_SAMPLES / (s0 + 0.22 * dist);
+      cdf[k] = acc;
+    }
+    let k = 1;
+    for (let i = 1; i <= M; i++) {
+      const target = (acc * i) / M;
+      while (k < OUTER_SAMPLES && cdf[k] < target) k++;
+      const t = (target - cdf[k - 1]) / (cdf[k] - cdf[k - 1] || 1);
+      out[i - 1] = (ext * (k - 1 + t)) / OUTER_SAMPLES;
+    }
+    out[M - 1] = ext;
+  }
+
+  /**
+   * Outer layout wanted for a rider at lateral offset u from the valley centre. Only
+   * changes when the rider has moved well away from the current focus (hysteresis).
+   * Returns true if the layout changed.
+   */
+  follow(u) {
+    if (!this.M) return false;
+    const L = this.layout;
+    const R = this.W / 2;
+    const def = this.defaultExt();
+    let changed = false;
+    for (const side of [-1, 1]) {
+      const past = side * u - R; // metres past this side's rim (negative: inside)
+      const foc = side < 0 ? L.focL : L.focR;
+      const ext = side < 0 ? L.extL : L.extR;
+      let nf = foc;
+      let ne = ext;
+      if (past < FOLLOW_FROM) {
+        if (foc >= 0 && past < FOLLOW_FROM - FOLLOW_STEP) { nf = -1; ne = def; } // back over the valley
+      } else if (foc < 0 || Math.abs(past - foc) > FOLLOW_STEP) {
+        nf = Math.round(past / FOLLOW_STEP) * FOLLOW_STEP;
+        ne = Math.max(def, nf + this.fogFar + 120);
+      }
+      if (nf !== foc || ne !== ext) {
+        if (side < 0) { L.focL = nf; L.extL = ne; } else { L.focR = nf; L.extR = ne; }
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.setLayout(L.extL, L.focL, L.extR, L.focR);
+      this.gen++;
+    }
+    return changed;
   }
 
   slotFor(k) {
@@ -104,27 +235,42 @@ export class Terrain {
 
   /** Rebuild every chunk around distance d (new run / new seed). */
   reset(d) {
+    if (this.M) this.setLayout(this.defaultExt(), -1, this.defaultExt(), -1);
     const first = Math.floor(d / this.L) - this.behind;
     for (let k = first; k < first + this.count; k++) this.build(this.chunks[this.slotFor(k)], k);
   }
 
-  /** Recycle chunks that fell behind. At most `budget` rebuilds per frame to avoid hitches. */
-  update(d, budget = 1) {
+  /**
+   * Recycle chunks that fell behind (at most `budget` rebuilds per frame to avoid
+   * hitches). x = the rider's x: far out to a side, the outer columns follow them.
+   */
+  update(d, x = null, budget = 1) {
     const first = Math.floor(d / this.L) - this.behind;
-    for (let k = first; k < first + this.count && budget > 0; k++) {
+    if (x !== null) this.follow(x - this.hf.valleyX(d));
+    // Nearest first: the rider's chunk, then alternately ahead and behind. Chunks that
+    // are only stale for the layout get a couple of extra rebuilds per frame.
+    const here = first + this.behind;
+    let relayout = 2;
+    for (let n = 0; n < this.count && (budget > 0 || relayout > 0); n++) {
+      const k = here + (n & 1 ? (n + 1) >> 1 : -(n >> 1));
+      if (k < first || k >= first + this.count) continue;
       const ch = this.chunks[this.slotFor(k)];
-      if (ch.k !== k) {
+      if (ch.k !== k && budget > 0) {
         this.build(ch, k);
         budget--;
+      } else if (ch.k === k && ch.gen !== this.gen && relayout > 0) {
+        this.build(ch, k, false);
+        relayout--;
       }
     }
   }
 
-  build(chunk, k) {
+  /** Rebuild a slot for chunk k. props = false: same chunk, new outer layout (props unchanged). */
+  build(chunk, k, props = true) {
     const t0 = performance.now();
     const hf = this.hf;
-    const { nx, nz, L, xs } = this;
-    const vx = nx + 1;
+    const { nz, L, xs } = this;
+    const vx = this.vx;
     const stride = vx + 2;
     const dz = L / nz;
     const d0 = k * L;
@@ -146,6 +292,7 @@ export class Terrain {
       }
     }
 
+    const vz0 = (nz + 1) * vx; // first skirt vertex
     // 2) Write positions, normals (from the grid) and colours.
     const pos = chunk.geo.attributes.position.array;
     const nor = chunk.geo.attributes.normal.array;
@@ -260,14 +407,25 @@ export class Terrain {
         v += 3;
       }
     }
+    // Skirts: rows 0 and nz again, SKIRT m lower, same normal and colour.
+    for (const [row, sk] of [[0, vz0], [nz, vz0 + vx]]) {
+      for (let i = 0; i < vx; i++) {
+        const src = (row * vx + i) * 3;
+        const dst = (sk + i) * 3;
+        pos[dst] = pos[src]; pos[dst + 1] = pos[src + 1] - SKIRT; pos[dst + 2] = pos[src + 2];
+        nor[dst] = nor[src]; nor[dst + 1] = nor[src + 1]; nor[dst + 2] = nor[src + 2];
+        col[dst] = col[src]; col[dst + 1] = col[src + 1]; col[dst + 2] = col[src + 2];
+      }
+    }
     const a = chunk.geo.attributes;
     a.position.needsUpdate = true;
     a.normal.needsUpdate = true;
     a.color.needsUpdate = true;
     chunk.geo.computeBoundingSphere();
     chunk.k = k;
+    chunk.gen = this.gen;
 
-    this.obstacles.populate(chunk.slot, k);
+    if (props) this.obstacles.populate(chunk.slot, k);
     this.lastBuildMs = performance.now() - t0;
   }
 

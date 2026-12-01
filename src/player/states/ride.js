@@ -23,9 +23,20 @@ export class RideState {
     const v = p.speed;
     let a = (-g * s) / (1 + s * s);
     hf.groundAt(-p.pos.z); // groomed / powder / moguls: subtle drag and grip multipliers
-    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag;
+    // W tucks (less drag), S brakes (extra deceleration that fades out at low speed).
+    const tuck = Math.max(0, p.fwd);
+    const brake = Math.max(0, -p.fwd);
+    // After a wingsuit landing the boost carries: drag is cut, easing back over wingBoostHold.
+    let boostDrag = 1;
+    if (p.boostTime > 0) {
+      p.boostTime -= dt;
+      boostDrag = 1 - 0.6 * smoothstep(0, PHYS.wingBoostHold, p.boostTime);
+    }
+    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag * (1 - PHYS.tuckDrag * tuck) * boostDrag;
     a -= PHYS.turnDrag * Math.abs(steer) * v;
-    p.speed = clamp(v + a * dt, 0, PHYS.maxSpeed);
+    a -= PHYS.brakeDecel * brake * smoothstep(PHYS.brakeFloor[0], PHYS.brakeFloor[1], v);
+    p.speed = clamp(v + a * dt, 0, Math.max(PHYS.maxSpeed, v)); // over the top speed (a dive): only drag brings it down
+    if (p.speed < PHYS.creepSpeed) p.speed = Math.min(PHYS.creepSpeed, p.speed + PHYS.creepAccel * dt); // skate out of dips
 
     // Steering, plus gravity swinging the nose toward the fall line.
     // Climbing slowly (holding into a wall, up a bank), the board loses its edge: steering

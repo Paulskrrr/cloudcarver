@@ -36,7 +36,7 @@ export class WindStreaks {
     const cam = this.camera.position;
     const f = this._f;
     const dist = near ? 4 + Math.random() * 50 : 35 + Math.random() * 25;
-    const side = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 10);
+    const side = (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 10); // off the middle: the speed blur owns it
     const o = i * 3;
     this.anchor[o] = cam.x + f.x * dist - f.z * side;
     this.anchor[o + 1] = cam.y - 2 + Math.random() * 8;
@@ -55,7 +55,7 @@ export class WindStreaks {
       this.ready = true;
     }
     // Subtle (a calm game), and eased over about a second so it never snaps on.
-    const target = smoothstep(0.6, 1.05, ps.speedFrac) * 0.55;
+    const target = smoothstep(0.6, 1.05, ps.speedFrac) * 0.4;
     this.strength = damp(this.strength, target, 1.8, dt);
     this.lines.visible = this.strength > 0.01;
     if (!this.lines.visible) return;

@@ -10,6 +10,7 @@ export const LOW = {
   shadowRadius: 2,
   terrainSegX: 44,
   terrainSegZ: 40,
+  terrainOuterCols: 12, // per side, over the hills beyond the valley rim
   terrainCastShadow: false,
   chunksBehind: 1,
   chunksAhead: 5,
@@ -36,6 +37,7 @@ export const HIGH = {
   shadowRadius: 4,
   terrainSegX: 88,
   terrainSegZ: 64,
+  terrainOuterCols: 18,
   terrainCastShadow: true,
   chunksBehind: 1,
   chunksAhead: 6,

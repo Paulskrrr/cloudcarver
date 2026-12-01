@@ -13,11 +13,32 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { clamp, damp, smoothstep } from '../core/math.js';
+import { clamp, damp, lerp, smoothstep } from '../core/math.js';
+import { PHYS } from '../config.js';
 import { PALETTE } from './palette.js';
 
+const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
+// Wingsuit flight pose: lie prone, head along the travel direction (-z), belly down.
+// Maps the rider's +y (head) to -z and +x (chest) to -y; the board ends up across the
+// flight path behind the feet, like a tail fin.
+const Q_FLY = new THREE.Quaternion().setFromRotationMatrix(
+  new THREE.Matrix4().makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0)),
+);
+const Q_ID = new THREE.Quaternion();
+// Board dive pose: the body lies prone like the wingsuit (Q_FLY) and the board turns
+// under the chest: nose toward the head (+y), deck facing the body (-x), base out (+x).
+const Q_PRONE_BOARD = new THREE.Quaternion().setFromRotationMatrix(
+  new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0)),
+);
+// Board centre (bind: 0.065 / 0.205 below and behind the pivot, see BOARD_PIVOT) lands at
+// x 0.2 (deck pressed into the chest), y 0.95 (nose by the helmet, tail at the boots).
+const PRONE_BOARD = new THREE.Vector3(0.2 - 0.205, 0.95, 0.065);
+// Separation on airs: the board drops away under the boots and comes back for the landing.
+const SEP_MAX = 0.34; // m
+const SQUAT = 0.92; // crouch of the deep squat after a board dive
+const TIP = new THREE.Vector3(0.01, -0.33, 0); // glove tip, in the forearm bone's frame
 
 // Rig dimensions (metres). Bind pose = straight legs, arms hanging.
 const ANKLE_Y = 0.22;
@@ -137,7 +158,12 @@ function limb(keys, rad = 14, mid = 14, cap = 4) {
 }
 
 // Bone indices.
-const B = { root: 0, shinL: 1, thighL: 2, shinR: 3, thighR: 4, pelvis: 5, spine: 6, head: 7, armL: 8, foreL: 9, armR: 10, foreR: 11, hose: 12 };
+const B = { root: 0, shinL: 1, thighL: 2, shinR: 3, thighR: 4, pelvis: 5, spine: 6, head: 7, armL: 8, foreL: 9, armR: 10, foreR: 11, hose: 12, board: 13, highback: 14 };
+// The board (deck, base, stripe, highbacks) hangs on its own bone so the wingsuit pose can
+// swing it flat under the legs, deck up. Pivot chosen so a +90 deg turn about z puts the
+// board just past the boot toes (rotated centre ~ (0.27, 0.2)). The boots stay on root.
+const BOARD_PIVOT = [0.065, 0.265, 0];
+const BOARD_PIVOT_V = new THREE.Vector3(...BOARD_PIVOT);
 
 function buildGeometry() {
   const matte = [];
@@ -146,10 +172,10 @@ function buildGeometry() {
   // Board: orange twin tip (same capsule as before so contact and length are unchanged),
   // a white centre stripe and dark highbacks.
   const board = capsule(0.17, 1.2, 6, 10).rotateX(Math.PI / 2);
-  add(board.clone(), C.board, B.root, [0, 0.06, 0], [0, 0, 0], [1, 0.16, 1]);
-  add(capsule(0.035, 0.95, 3, 8).rotateX(Math.PI / 2), C.suit, B.root, [0, 0.083, 0], [0, 0, 0], [1, 0.25, 1]);
+  add(board.clone(), C.board, B.board, [0, 0.06, 0], [0, 0, 0], [1, 0.16, 1]);
+  add(capsule(0.035, 0.95, 3, 8).rotateX(Math.PI / 2), C.suit, B.board, [0, 0.083, 0], [0, 0, 0], [1, 0.25, 1]);
   for (const z of [-STANCE, STANCE]) {
-    add(box(0.04, 0.17, 0.19), C.dark, B.root, [-0.165, 0.19, z], [0, 0, 0.18]);
+    add(box(0.04, 0.17, 0.19), C.dark, B.highback, [-0.165, 0.19, z], [0, 0, 0.18]);
     // Chunky moon boots: dark sole, white shell, orange toe cap.
     add(rbox(0.33, 0.05, 0.23, 0.02), C.dark, B.root, [0.02, 0.1, z]);
     add(rbox(0.3, 0.15, 0.21, 0.065, 2), C.suit, B.root, [0.02, 0.175, z]);
@@ -228,7 +254,7 @@ function buildGeometry() {
   const visor = [
     piece(new THREE.SphereGeometry(VR, 22, 8, 0, Math.PI * 2, 0, VCAP).rotateZ(-Math.PI / 2 + vTilt), PALETTE.visor, B.head, hc),
   ];
-  const base = [piece(board.clone(), PALETTE.boardBase, B.root, [0, 0.035, 0], [0, 0, 0], [1.03, 0.06, 1.02])];
+  const base = [piece(board.clone(), PALETTE.boardBase, B.board, [0, 0.035, 0], [0, 0, 0], [1.03, 0.06, 1.02])];
   board.dispose();
 
   const parts = [matte, visor, base].map((list) => {
@@ -241,6 +267,91 @@ function buildGeometry() {
     return g;
   });
   const geo = mergeGeometries(parts, true); // groups 0..2 -> one material each
+  for (const p of parts) p.dispose();
+  return geo;
+}
+
+// ---------- wingsuit membrane ----------
+/**
+ * Sample an edge of keyframes [[t, [x, y, z], bone], ...] at t: the bind-pose position
+ * and up to two bone weights. Consecutive keys on different bones blend linearly.
+ */
+function edgeAt(keys, t) {
+  let i = 1;
+  while (i < keys.length - 1 && t > keys[i][0]) i++;
+  const [t0, p0, b0] = keys[i - 1];
+  const [t1, p1, b1] = keys[i];
+  const u = clamp((t - t0) / (t1 - t0), 0, 1);
+  return { p: p0.map((v, k) => v + (p1[k] - v) * u), w: [[b0, 1 - u], [b1, u]] };
+}
+
+/**
+ * A membrane stretched between two skinned edges (a nu x nv grid). Each vertex blends
+ * the weights of the two edge samples, so the sheet follows the limbs it hangs from:
+ * spread the arms and the wing opens. Vertex colour darkens toward edge B's far end
+ * (the trailing edge in flight). Bind pose is flat in the rider's y-z plane.
+ */
+function membrane(edgeA, edgeB, nu, nv, trail) {
+  const pos = [];
+  const col = [];
+  const si = [];
+  const sw = [];
+  const idx = [];
+  const cA = new THREE.Color(PALETTE.wing);
+  const cB = new THREE.Color(PALETTE.wingEdge);
+  for (let i = 0; i <= nu; i++) {
+    const a = edgeAt(edgeA, i / nu);
+    const b = edgeAt(edgeB, i / nu);
+    for (let j = 0; j <= nv; j++) {
+      const v = j / nv;
+      for (let k = 0; k < 3; k++) pos.push(a.p[k] + (b.p[k] - a.p[k]) * v);
+      _c.copy(cA).lerp(cB, smoothstep(0.55, 1, trail(i / nu, v)));
+      col.push(_c.r, _c.g, _c.b);
+      // Merge the four (bone, weight) pairs; duplicate bones simply add up.
+      const ws = new Map();
+      for (const [bn, w] of a.w) ws.set(bn, (ws.get(bn) || 0) + w * (1 - v));
+      for (const [bn, w] of b.w) ws.set(bn, (ws.get(bn) || 0) + w * v);
+      const list = [...ws].filter(([, w]) => w > 1e-4).slice(0, 4);
+      for (let k = 0; k < 4; k++) {
+        si.push(list[k] ? list[k][0] : 0);
+        sw.push(list[k] ? list[k][1] : 0);
+      }
+    }
+  }
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nv; j++) {
+      const q = i * (nv + 1) + j;
+      idx.push(q, q + nv + 1, q + 1, q + 1, q + nv + 1, q + nv + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Arm wings (wrist to knee, under each arm) and the tail wing between the legs. */
+function buildWingGeometry() {
+  const sy = SHOULDER.y;
+  const wrist = sy - UPPER_ARM - 0.24;
+  const KNEE = ANKLE_Y + SHIN;
+  const X = -0.03; // a touch behind the body centreline (the back of the suit)
+  const parts = [];
+  for (const [s, arm, fore, thigh] of [[-1, B.armL, B.foreL, B.thighL], [1, B.armR, B.foreR, B.thighR]]) {
+    const z = SHOULDER.z * s;
+    // Leading edge along the arm, trailing edge down the flank to the knee.
+    const armEdge = [[0, [X, sy - 0.02, z], arm], [0.5, [X, sy - UPPER_ARM, z], fore], [1, [X, wrist, z], fore]];
+    const bodyEdge = [[0, [X, sy - 0.1, 0.17 * s], B.spine], [0.45, [X, HIP_REST, 0.2 * s], B.pelvis], [1, [X, KNEE + 0.02, STANCE * s], thigh]];
+    parts.push(membrane(armEdge, bodyEdge, 6, 4, (u, v) => Math.max(u, v * 0.9)));
+  }
+  // Tail wing: between the legs from the crotch down to just above the ankles.
+  const leg = (s, thigh, shin) => [[0, [X, HIP_REST - 0.06, 0.04 * s], B.pelvis], [0.55, [X, KNEE, STANCE * s], thigh], [1, [X, ANKLE_Y + 0.08, STANCE * s], shin]];
+  parts.push(membrane(leg(-1, B.thighL, B.shinL), leg(1, B.thighR, B.shinR), 5, 4, (u) => u));
+  const geo = mergeGeometries(parts, false);
   for (const p of parts) p.dispose();
   return geo;
 }
@@ -271,6 +382,8 @@ function buildBones() {
   make(B.armR, B.spine, 0, SHOULDER.y, SHOULDER.z);
   make(B.foreR, B.armR, 0, SHOULDER.y - UPPER_ARM, SHOULDER.z);
   make(B.hose, B.spine, PACK.x, PACK.y, 0);
+  make(B.board, B.root, ...BOARD_PIVOT);
+  make(B.highback, B.board, -0.165, 0.11, 0); // folds flat for the board dive (they'd poke through the body)
   return bones;
 }
 
@@ -286,12 +399,33 @@ export class Rider {
     mesh.castShadow = true;
     mesh.frustumCulled = false; // always on screen; skinned bounds would go stale anyway
     this.root.add(mesh);
+
+    // Wingsuit membrane: its own SkinnedMesh on the same skeleton (1 extra draw call +
+    // shadow, and only while the wings are out). A child of the body mesh at identity,
+    // so both share one world matrix and one bind matrix.
+    this.wingGeo = buildWingGeometry();
+    const wings = (this.wings = new THREE.SkinnedMesh(this.wingGeo, mats.wing));
+    mesh.add(wings);
+    wings.bind(mesh.skeleton, mesh.bindMatrix);
+    wings.castShadow = true;
+    wings.frustumCulled = false;
+    wings.visible = false;
     scene.add(this.root);
 
     this.up = new THREE.Vector3(0, 1, 0);
     this._qA = new THREE.Quaternion();
     this._qY = new THREE.Quaternion();
     this._qR = new THREE.Quaternion();
+    this._qB = new THREE.Quaternion();
+    this._qP = new THREE.Quaternion();
+    this._qF = new THREE.Quaternion();
+    this._qW = new THREE.Quaternion();
+    this._qS = new THREE.Quaternion();
+    this._e = new THREE.Euler();
+    // World positions of the wing tips (the gloves), refreshed while the wings are out.
+    // WingTrails reads these.
+    this.tipL = new THREE.Vector3();
+    this.tipR = new THREE.Vector3();
     this.reset();
   }
 
@@ -302,14 +436,69 @@ export class Rider {
     this.air = 0;
     this.twist = 0;
     this.hoseLag = 0;
+    this.wing = 0;
+    this.bank = 0;
+    this.pitch = 0;
+    this.prone = 0;
+    this.squat = 0;
+    this.squatT = -1; // s since landing out of a board dive (-1: not squatting)
+    this.sep = 0;
+    this.sepAmp = 0;
+    this.sepTilt = 0;
+    this.sepRoll = 0;
+    this.wasGrounded = true;
     this.t = 0;
   }
 
   update(dt, ps) {
     this.t += dt;
-    this.root.position.copy(ps.position);
-
+    // Wings: open quickly as the suit fills, fold quicker still when they close (a
+    // landing should look planted in a few frames).
+    const wTarget = ps.wing;
+    this.wing = damp(this.wing, wTarget, wTarget > this.wing ? 7 : 12, dt);
+    if (this.wing < 0.003) this.wing = 0;
+    const w = smoothstep(0, 1, this.wing);
+    this.wings.visible = w > 0.02;
+    // Board dive: lie down quickly, get up a bit quicker still.
+    this.prone = damp(this.prone, ps.prone ? 1 : 0, ps.prone ? 6 : 9, dt);
+    if (this.prone < 0.003) this.prone = 0;
+    const pr = smoothstep(0, 1, this.prone);
+    const f = Math.max(w, pr); // lying flat (wingsuit or board dive)
     const grounded = ps.state === 'ride';
+    const speedK = smoothstep(28, 46, ps.speed); // wind on the suit
+
+    // Out of the dive the rider gets up into a deep squat, lands in it and only then
+    // stands back up (see PHYS.proneRise).
+    if (ps.events.proneRise) this.squatT = 0;
+    if (this.squatT >= 0) {
+      if (grounded) this.squatT += dt;
+      this.squat = 1 - smoothstep(0.35, 1.3, this.squatT);
+      if (this.squatT > 1.3 || w > 0 || ps.prone) {
+        this.squatT = -1;
+        this.squat = 0;
+      }
+    }
+
+    // Separation: on some airs the board drops away under the boots (more likely after
+    // an ollie, bigger the higher the air) and is back underfoot before the landing.
+    if (this.wasGrounded && !grounded && ps.state === 'air') {
+      const chance = ps.events.ollie ? 0.7 : 0.4;
+      this.sepAmp = Math.random() < chance ? SEP_MAX * (0.35 + 0.65 * Math.random()) : 0;
+      this.sepTilt = Math.random() * 2 - 1;
+      this.sepRoll = Math.random() * 2 - 1;
+    }
+    this.wasGrounded = grounded;
+    let sepT = 0;
+    if (ps.state === 'air' && f < 0.01 && this.squatT < 0) {
+      sepT = this.sepAmp * clamp(ps.above / 1.8, 0.2, 1) * smoothstep(0.05, 0.3, ps.tImpact) * smoothstep(0, 0.15, ps.airTime);
+    }
+    this.sep = damp(this.sep, sepT, sepT > this.sep ? 7 : 16, dt);
+    if (this.sep < 1e-4) this.sep = 0;
+
+    // In flight the body pivots about the hips, which ride HIP_REST above the physics point.
+    this.root.position.copy(ps.position);
+    this.root.position.y += HIP_REST * f;
+    this.mesh.position.set(0, -HIP_REST * f + 0.5 * this.sep, 0);
     this.up.lerp(grounded ? ps.normal : Y, 1 - Math.exp(-14 * dt)).normalize();
 
     const carve = grounded ? -ps.steer * clamp(ps.speedFrac * 1.6, 0, 1) * 0.5 : 0;
@@ -321,8 +510,12 @@ export class Rider {
     // Crouch: deeper with speed and carving; tucked in the air; compression on landing
     // scaled by how hard the landing was.
     let c = 0.12 + 0.1 * ps.speedFrac + 0.12 * Math.abs(ps.steer);
+    // W tucks low, S stands up a little against the brake.
+    if (grounded) c += 0.24 * Math.max(0, ps.fwd) - 0.08 * Math.max(0, -ps.fwd);
     if (ps.state === 'air') c = 0.34;
-    if (ps.events.landed) this.crouch = clamp(0.3 + ps.events.landImpact * 0.04, 0.3, 0.7);
+    c = Math.max(c, SQUAT * this.squat);
+    c *= 1 - f; // flying: legs straight
+    if (ps.events.landed) this.crouch = Math.max(this.crouch, clamp(0.3 + ps.events.landImpact * 0.04, 0.3, 0.7));
     this.crouch = damp(this.crouch, c, 7, dt);
     const k = this.crouch;
 
@@ -335,29 +528,73 @@ export class Rider {
     this.solveLeg(b[B.shinR], b[B.thighR], hipX, hipY);
 
     // Upper body bends forward with the crouch and twists a little into the turn.
-    b[B.spine].rotation.set(0, TWIST + this.twist, -0.08 - k * 0.5);
-    // The head counters the bend and looks down the fall line.
-    b[B.head].rotation.set(0, 0.3 - this.twist * 0.5, 0.06 + k * 0.4 - this.lean * 0.3);
+    // Flying, the shoulders square up so the arms spread across the flight path.
+    b[B.spine].rotation.set(0, (TWIST + this.twist) * (1 - f), (-0.08 - k * 0.5) * (1 - f));
+    // The head counters the bend and looks down the fall line; prone, it tips back to
+    // look ahead.
+    b[B.head].rotation.set(0, (0.3 - this.twist * 0.5) * (1 - f), lerp(0.06 + k * 0.4 - this.lean * 0.3, 0.85, f));
 
     // Arms balance: they swing against the lean, spread wide in the air, and the
     // leading (nose-side) arm rides higher than the trailing one.
     const swing = 0.25 + this.lean * 1.3;
-    const spread = 0.45 + 0.55 * this.air + 0.2 * Math.abs(this.lean);
-    b[B.armL].rotation.set(spread + 0.25, 0, swing);
-    b[B.armR].rotation.set(-spread + 0.1, 0, swing - 0.15);
-    const elbow = 0.55 + 0.4 * k;
-    b[B.foreL].rotation.z = elbow;
-    b[B.foreR].rotation.z = elbow + 0.15;
+    // A tuck pulls the arms in.
+    const spread = 0.45 + 0.55 * this.air + 0.2 * Math.abs(this.lean) - 0.3 * Math.max(0, grounded ? ps.fwd : 0);
+    // Flying, both arms go straight out to the sides (a slight sweep back toward the
+    // feet) and stretch the membrane taut; a little flutter keeps it alive.
+    // Faster, it flutters harder.
+    const flap = Math.sin(this.t * (9 + 9 * speedK)) * (0.02 + 0.035 * speedK) * w;
+    const out = 1.42;
+    // Board dive: elbows out to the sides, hands gripping the rails by the chest, with
+    // a little buffeting at speed.
+    const buffet = Math.sin(this.t * 23) * 0.03 * speedK * pr;
+    b[B.armL].rotation.set(lerp(lerp(spread + 0.25, out + flap, w), 1.45 + buffet, pr), 0, lerp(lerp(swing, -0.12, w), 0.75, pr));
+    b[B.armR].rotation.set(lerp(lerp(-spread + 0.1, -out - flap, w), -1.45 - buffet, pr), 0, lerp(lerp(swing - 0.15, -0.12, w), 0.75, pr));
+    const elbow = (0.55 + 0.4 * k) * (1 - w) + 0.06 * w;
+    b[B.foreL].rotation.z = lerp(elbow, 1.6, pr);
+    b[B.foreR].rotation.z = lerp(elbow + 0.15 * (1 - w), 1.6, pr);
 
     // Hoses: a slow idle sway plus a lag behind lean changes.
     const leanRate = dt > 0 ? (this.lean - prevLean) / dt : 0;
     this.hoseLag = damp(this.hoseLag, clamp(-leanRate * 0.05, -0.08, 0.08), 5, dt);
-    b[B.hose].rotation.set(Math.sin(this.t * 2.3) * 0.025 + this.hoseLag, 0, this.air * 0.05);
+    // Board: swung flat under the legs for the wingsuit, under the chest for the dive,
+    // dropped (and a little tilted) while separated.
+    const bq = b[B.board].quaternion;
+    this._qW.setFromAxisAngle(Z, (Math.PI / 2) * w);
+    bq.slerpQuaternions(this._qW, Q_PRONE_BOARD, pr);
+    if (this.sep > 0) bq.multiply(this._qS.setFromEuler(this._e.set(this.sepTilt * this.sep * 1.6, 0, this.sepRoll * this.sep * 0.9)));
+    b[B.board].position.lerpVectors(BOARD_PIVOT_V, PRONE_BOARD, pr);
+    b[B.board].position.y -= this.sep;
+    b[B.highback].scale.set(1, Math.max(1e-3, 1 - pr), 1);
+    b[B.hose].rotation.set(Math.sin(this.t * 2.3) * 0.025 + this.hoseLag + Math.sin(this.t * 17) * 0.05 * speedK, 0, this.air * 0.05);
 
     this._qA.setFromUnitVectors(Y, this.up);
     this._qY.setFromAxisAngle(Y, -ps.heading);
     this._qR.setFromAxisAngle(Z, this.lean);
-    this.root.quaternion.copy(this._qA).multiply(this._qY).multiply(this._qR);
+    this.root.quaternion.copy(this._qA).multiply(this._qY);
+    if (f > 0) {
+      // Bank into the turn (roll about the flight path, -z) and pitch with the glide path
+      // (at 70%: a slow, mushing descent is flown flatter than its path) plus W / S, up to
+      // a near-vertical dive or a steep pull-up.
+      const v = ps.velocity;
+      const hs = Math.hypot(v.x, v.z);
+      const gamma = Math.atan2(v.y, Math.max(hs, 1)); // climb angle
+      this.bank = damp(this.bank, -ps.steer * PHYS.wingBank * (w > pr ? 1 : 0.6), 5, dt);
+      const pitchIn = ps.fwd > 0 ? -ps.fwd * PHYS.wingPitch : -ps.fwd * 0.5; // dive nose-down, flare nose-up
+      // The dive follows its (steeper) path more closely: it is a streamlined body.
+      const follow = lerp(0.7, 0.85, pr);
+      this.pitch = damp(this.pitch, clamp(clamp(gamma * follow, -1.3, 0.9) + 0.06 + pitchIn, -1.55, 1.3), 6, dt);
+      this._qB.setFromAxisAngle(Z, this.bank * f);
+      this._qP.setFromAxisAngle(X, this.pitch * f);
+      this._qF.slerpQuaternions(Q_ID, Q_FLY, f);
+      this.root.quaternion.multiply(this._qB).multiply(this._qP).multiply(this._qF);
+    }
+    this.root.quaternion.multiply(this._qR);
+
+    if (w > 0) {
+      this.root.updateMatrixWorld(true);
+      b[B.foreL].localToWorld(this.tipL.copy(TIP));
+      b[B.foreR].localToWorld(this.tipR.copy(TIP));
+    }
   }
 
   /** 2-bone IK in the rider's x-y plane: ankle fixed, hip at (hx, hy), knee forward (+x). */
@@ -380,5 +617,6 @@ export class Rider {
     this.root.removeFromParent();
     this.mesh.skeleton.dispose();
     this.geo.dispose();
+    this.wingGeo.dispose();
   }
 }

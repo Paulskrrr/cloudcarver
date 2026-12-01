@@ -17,6 +17,8 @@ prompt to turn it sideways and pauses the ride.
 | ----------------- | ----------------------- | --------------------------------------------- |
 | Steer / carve     | `A` / `D` or `←` / `→`  | Drag left/right anywhere (relative to touch start) |
 | Ollie             | `Space`                 | Short tap                                     |
+| Wingsuit (open / fold; fold high up to dive flat on the board) | `Q` | Wing button, right edge |
+| Tuck / brake (board), dive / flare (wingsuit) | `W` / `S` or `↑` / `↓` | Drag up / down |
 | Start             | `Space`                 | Short tap                                     |
 | Settings          | Gear on the start screen | Gear on the start screen                     |
 

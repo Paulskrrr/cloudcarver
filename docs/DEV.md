@@ -40,19 +40,26 @@ src/
                      (slope, width, ground), gully, ridges, spines, cliffs, kickers,
                      rollers. Physics, meshes, props and camera all sample it.
     terrain.js       ring buffer of chunk meshes bent along the centreline; vertex
-                     colour from normal.y, ground type, curvature AO, corduroy
+                     colour from normal.y, ground type, curvature AO, corduroy; outer
+                     columns over the hills beyond the rim follow a rider who flies out
     obstacles.js     instanced pines (3 variants, groves), shrubs, boulders,
                      outcrops; soft circle colliders
+    landmarks.js     rare one-off set pieces (lift, hut, chapel, arch, ...), at most
+                     one per chunk; owned by obstacles.js, animated as a visual
   player/
     player.js        state machine + shared body; deflectOffProps()
     states/ride.js   slope gravity - drag - carve cost; launches when the ground
                      drops away faster than gravity
-    states/air.js    ballistic; always lands
+    states/air.js    ballistic, or the board dive (prone); always lands
+                     (landIfDown and the glider forces glide(), shared with wingsuit)
+    states/wingsuit.js  gliding: lift + drag ~ v^2, steer turns the flight path
   art/               palette, shared materials (+ Fresnel rim), sky + distant
-                     ridgelines, lighting, rider, prop geometry, kicker lip trim
+                     ridgelines, lighting, rider, prop + landmark geometry, kicker
+                     lip trim
   camera/            spring-damped chase camera (sway, speed FOV, portrait framing)
   fx/                carve ribbon, snow puff pool (snowPuffs) + what spawns it
-                     (snowEffects), wind streaks
+                     (snowEffects), wind streaks, wingtip light trails (wingTrails)
+                     speed blur (speedBlur: a post pass, owned by main.js)
   input/             keyboard + touch
   ui/                HUD, start screen, settings panel, storage (best + settings)
 ```
@@ -60,8 +67,9 @@ src/
 **Module contract.** Every visual module is a class with `constructor(scene, ...)`,
 `update(dt, playerState)`, optional `reset()`, and `dispose()`. `playerState` is the
 read-only snapshot `Player` writes each frame: `{ state, position, velocity, normal,
-heading, steer, speed, speedFrac, grounded, airTime, stateTime, distance, events }`,
-where `events` holds one-frame flags `launched, landed, landImpact, ollie, bumped`.
+heading, steer, fwd, speed, speedFrac, grounded, wing, airTime, stateTime, distance, events }`,
+where `events` holds one-frame flags `launched, landed, landImpact, ollie, bumped,
+wingOpen, wingClose, boost`.
 Visuals never write to the player.
 
 **State machine.** States implement `enter(arg)`, `step(dt, steer, action)`,
@@ -456,7 +464,236 @@ The ollie maximum is an ollie right at a cliff lip. Landings always stick; the r
 crouch and the landing FX clamp their response (0.7 and 16.5 m/s). `npm run sim`:
 no stalls (slowest 50 km/h), cliff landings unchanged (median ~9 m/s).
 
+### Session 2f (2026-12-01): wingsuit
+`Q` on a keyboard, or the round wing button on the right edge on touch screens (shown
+only while riding), opens the wingsuit; press again to fold it. In the air it opens
+straight away; on the snow it pops an ollie first. Touching down always lands it.
+- **Physics** (`states/wingsuit.js`, `PHYS.wing*`; numbers below were retuned in part 3): point-mass glider. Lift is
+  perpendicular to the velocity in its vertical plane (straight up in level flight,
+  forward out of a dive, so a cliff drop swoops into a glide by itself), drag opposes
+  it, both `k v^2` and ramped in over `wingOpenTime`. Lift is capped at 1.6 g. Glide
+  ratio 2.4 (0.42 glide slope), steady speed ~31 m/s. Steering turns the flight path at
+  0.9 rad/s. Folding goes back to `air` with `{ resume: true }` (same airTime, no second
+  launch event). New one-frame events `wingOpen` / `wingClose`; snapshot `wing` (0..1).
+- **Tuning note:** at glide ratio 2.8 the probe found 3-4 km flights 100 m above the
+  snow (the glide beat the map's average slope over steep + cliff stretches). At 2.4
+  (4 seeds x 240 s, a deploy every ~6 s on the track autopilot): 130 flights, median
+  2.1 s, p90 5 s, max 47 s; landing impact max 11.5 m/s.
+- **Look** (`art/rider.js`): orange membranes (wrist to knee under each arm, plus a
+  tail wing between the legs) in a second SkinnedMesh on the same skeleton (+1 draw call
+  and +1 shadow, only while visible; `mats.wing` is double-sided). Each membrane vertex
+  blends the weights of the two limb edges it hangs between, so spreading the arms opens
+  the wing. Flying pose: prone (`Q_FLY`), pivoting about the hips, arms straight out,
+  legs straight, head tipped back, bank into turns, a little pitch with the glide path.
+  The board got its own bone (`B.board`) and swings flat under the boots, deck up: with
+  the board fixed to the soles its dark base faced the chase camera and hid the rider.
+- **Camera:** eases 0.6 m further back and 1.5 m higher while the wings are out.
+- Verified in the browser (stepped manually: the hidden pane throttles rAF): Q from the
+  snow and in the air, fold + reopen mid-flight, landing hides the wings, banked turn,
+  and in an emulated 700x390 touch screen the button sits at the right edge, a tap opens
+  the wings (button turns solid orange, aria-pressed) without leaking a tap-ollie.
+  `npm run sim` unchanged (riders never press Q). Not checked on a real phone.
+
+### Session 2f, part 2: W / S axis and a higher top speed
+Playtest ask: the wingsuit needs up/down, the board should have had accelerate / slow,
+and the board's top speed should be higher.
+- **Input** (`input.js`): a second axis `fwd` in [-1, 1]. `W` / `↑` = +1, `S` / `↓` = -1
+  (ramped like steering). Touch: the same drag that steers, read vertically: drag up =
+  forward. A 25% dead zone keeps carving from braking by accident.
+- **Board** (`ride.js`): tuck multiplies drag by `1 - tuckDrag` (0.45); brake adds up
+  to `brakeDecel` (7 m/s^2), faded in between `brakeFloor` 4-10 m/s so it never stops the
+  run. `maxSpeed` 32 -> 44 m/s. Untucked speeds barely change (steep sections now settle
+  ~33 m/s instead of hitting the old 32 cap). Probe, 3 seeds x 90 s on the track autopilot:
+  neutral avg ~85 km/h, full tuck ~107 (top ~140), full brake ~23 km/h.
+  Rider: tuck crouches lower with the arms in; brake stands up a little; braking throws
+  spray off the heel edge (`snowEffects.spray`).
+- **Wingsuit** (`wingsuit.js`): `fwd` changes the angle of attack. Dive: lift x 0.45,
+  drag x 0.7 (glide 1.5, ~44 m/s steady). Flare: lift x 1.45, drag x 2.3 (pulls up, bleeds
+  speed, ~24 m/s steady). The rider pitches nose-down / nose-up with it. From 40 m up:
+  neutral reaches ~101 km/h, a dive ~119 km/h, and lands sooner.
+- **Camera:** speed FOV keeps growing to 1.25 x `refTopSpeed`, so tucked speed reads.
+- `npm run sim` (12 x 2.5 km, no rider uses `fwd`): slowest 50 km/h, cliff landings
+  median 8-9 / max 16.8 m/s, 0 height steps: same as before.
+
+### Session 2f, part 3: floatier wingsuit, real pull-ups
+Playtest: "falls too quickly, doesn't rise enough from going down at a steep angle and
+pulling up". Free-air test (`dive 5 s, then flare`): the old flare (drag x 2.3) still
+lost 57 m. At dive speed it braked harder than gravity, so the speed never became height.
+- Glide ratio 2.4 -> 3.15, steady speed 31 -> 26 m/s. The sink you feel is relative to
+  the slope: over a cruise slope it went from ~3.6 to ~0.4 m/s.
+- Flare is now mostly lift (lift x 1.8, drag x 1.15); the lift cap is 2.5 g (was 1.6).
+  Dive 5 s then flare 8 s climbs ~26 m off its low point (was 0). A held flare is a slow
+  float: ~20 m/s, sinking ~4 m/s.
+- **Consequence: flights can last minutes.** A glide this flat beats the average map
+  slope, so the terrain probe's flights often never ended. A soft ceiling
+  (`wingCeiling` 25-70 m, lift x 0.4 at the top) keeps them at ~30-55 m above the snow
+  instead of the 230-430 m they reached without it. Q folds the wings to come down.
+  Flying (~93 km/h neutral, ~70 km/h floating) isn't faster than riding a tuck, so it
+  doesn't inflate the distance score much. If endless flights feel wrong, raise
+  `wingDrag` toward ~0.0047 (glide 3.0): flights then come down over cruise slopes.
+- Landing impact max 8.7 m/s in the probe; `npm run sim` unchanged.
+
+### Session 2f, part 4: landing boost and wingtip light trails
+- **Landing boost** (`landIfDown` in `air.js`): touching down after wingsuit flight
+  (still flying, or folded earlier in the same air: `Player.wingTime` counts it) adds
+  `wingLandBoost` (14 m/s, ~50 km/h). It's scaled by flight time from 1.5 to 4 s, so a
+  quick ollie + Q hop earns almost nothing, and capped at `maxSpeed`. For
+  `wingBoostHold` (3 s) ride drag is cut to 40%, easing back, so the surge carries.
+  Probe (seed 2, track autopilot, landing at ~85 km/h): a 3 s flight lands at 116 km/h,
+  6 s at 136, still ~100 five seconds later. New one-frame event `boost` (m/s gained);
+  `SnowEffects.boost` throws a rooster tail behind the board.
+- **Wingtip light trails** (`fx/wingTrails.js`, one draw call): two camera-facing
+  additive ribbons (white core, cyan glow) from `Rider.tipL` / `tipR` (glove tips,
+  world space, written in `Rider.update` while the wings are out). Fade in between 28
+  and 38 m/s (only a dive gets there; a neutral glide is ~26), live 0.32 s (~12 m at
+  dive speed), and fade out within 2.5-6.5 m of the camera: the trail streams back
+  toward the chase camera, and at 0.75 s it ran past it and speared the screen.
+  Listed after the rider in `Game.visuals`.
+
+### Session 2f, part 5: wider flight envelope, land beyond the valley
+**Flight angles** (`PHYS`): in the air (wingsuit, and ballistic after folding) you
+may turn up to `wingMaxHeading` 2.1 rad (~120 deg) off the fall line (the board keeps
+`maxHeading` 1.35; landing clamps back). Turn rate 0.9 -> 1.3 rad/s, visual bank 0.55 ->
+0.9 rad. Dive lift x 0.15 (was 0.3), flare lift x 2.1 (was 1.8), lift cap 2.5 -> 3.2 g.
+Free air: a 5 s dive drops 92 m (was 79) and the following flare climbs 29-37 m off its
+low point. The rider pitches with 70% of the flight-path angle (was 35%) plus W / S, up
+to a near-vertical dive (-1.4 rad) or a steep pull-up (+1.3).
+
+**Outer land** (`heightfield.height`): past the valley rim (`OUTER_IN` 112 m from the
+valley centre, full by 190 m) rolling hills: broad swells, smaller hills and ridged
+crests, all stretched down the fall line (d scales 500-900 m), so their downhill gradient
+stays small and the base slope still wins. Probe: 32 starts on the hills (8 seeds, 250-600
+m out, no steering, 2 min each): slowest moment 10 km/h for 0.3 s, no stall. There are
+no props out there yet.
+
+**Terrain mesh** (`terrain.js`): each chunk now has `terrainOuterCols` extra columns per
+side (mobile 12, desktop 18) beyond the valley's ±110 m. Column density is
+~1 / (rim spacing + 0.22 x distance from a focus), normalised to exactly M columns.
+- Default: they reach `fogFar + 120` m past the rim, bunched at the rim.
+- `follow(u)`: once the rider is 150 m+ past a rim, that side re-centres on them (focus
+  steps of 200 m, hysteresis) and reaches `fogFar + 120` m beyond them. Near the rider:
+  ~27 m spacing on mobile, 11-17 m on desktop.
+- A layout change bumps `gen`; stale chunks rebuild 2 per frame, nearest first, without
+  props (`build(ch, k, false)`). Rebuilding all at once was a 58 ms frame on desktop;
+  now the worst is 13 ms. Adjacent chunks briefly disagree along their shared edge, so
+  every chunk has skirts: its first and last rows hung 12 m lower, both windings.
+- Cost (median chunk build, Node, incl. props): mobile ~1.5 ms, desktop 2.7 -> 3.7 ms;
+  triangles per chunk mobile 3.5k -> 6.0k, desktop 11.3k -> 16.9k (incl. skirts).
+  Not measured on a phone.
+
+### Session 2g (2026-12-01): board dive, board separation, speed blur
+**Board dive** (`AirState` with `prone`, `PHYS.prone*`): folding the wings (Q) more than
+`proneMinHeight` 9 m above the snow lays the rider flat on the board instead of a plain
+air. Same glider forces as the wingsuit (`glide()` in `air.js`, now shared) with
+prone coefficients: lift 0.009, drag 0.0018, lift cap 0.85 g, gravity x 1.4, plus a
+gamey forward push (`proneThrust` 7 m/s^2, fading out between 38 and 54 m/s horizontal):
+gravity alone only adds ~4 m/s per second in a shallow dive. Free air from 50 m: ~160 km/h
+after 2 s, ~200 after 5 s, sinking 15-30 m/s (the wingsuit holds height). W / S use the
+wingsuit's dive / flare multipliers. `proneRise`: 0.6 s before impact (or below 2.5 m)
+the rider gets up (`events.proneRise`), the rest is a plain air.
+Landing: speed cap `overSpeed` 56 m/s (~200 km/h). The ride state no longer clamps to
+`maxSpeed` from above: anything over it only bleeds off through drag, and landing over
+`maxSpeed` gets the boost's low-drag hold. Typical: land ~190-200 km/h, ~150 after 6 s.
+The snapshot gained `prone`, `above` (m over the snow) and `tImpact` (s to impact).
+
+**Rider poses** (`rider.js`): the dive reuses the wingsuit's prone body (`Q_FLY`, hip
+pivot) via `f = max(wing, prone)`; the board turns under the chest (`Q_PRONE_BOARD`,
+`PRONE_BOARD`), arms grip the rails with elbows out, and the bindings' highbacks (their
+own bone now) fold flat. Out of the dive: a deep squat (`SQUAT` 0.92 crouch, hips ~0.35 m
+off the board), held 0.35 s after landing, standing up by 1.3 s.
+
+**Board separation**: entering any air from the snow rolls a chance (ollie 70%, else
+40%) and an amplitude (35-100% of `SEP_MAX` 0.34 m). The board drops away under the
+boots (body up half, board down half, a little random pitch / roll), scaled by height
+over the snow (full from 1.8 m) and back underfoot from `tImpact` 0.3 s. Bumps stay a
+few cm. Off in the wingsuit, the dive and the squat.
+
+**Wind** (`fx/speedBlur.js`, owned by `main.js`): a radial stretch blur from the
+projected direction of travel, sharp in the middle and smeared toward the edges, with a
+faint cold haze, fading in between 30 and 54 m/s (108-194 km/h). Below that the scene
+renders straight to the screen; above it, into a half-float target (MSAA 4x on desktop)
+and one full-screen pass (10 taps desktop, 6 mobile) that also does ACES + sRGB, so both
+paths match at zero blur. The first frame goes through the target to compile those
+shader variants up front. `renderer.info.autoReset` is off (two renders per frame).
+Also: camera buffeting (`CAMERA.buffet*`, from 34 m/s), the wings and hoses flutter
+faster with speed, and wind streaks moved off the middle (blur owns it) at 0.4 alpha.
+
+**Camera**: the follow spring's lag grew with speed (~11 m at 150 km/h). Past
+`CAMERA.lagSpeed` 27 m/s the excess velocity is fed forward, so the lag stops growing;
+the dive eases that to `diveLagSpeed` 10 m/s, which pulls the camera in close.
+`npm run sim` unchanged.
+
+**Playtest follow-up**: the dive's push was "a bit too extreme": `proneThrust` 7 -> 3
+m/s^2 (free air from 50 m: ~140 km/h after 2 s, was ~160). The wingsuit dive "should go
+even steeper": `diveLift` 0.85 -> 1.35, so full W gives negative lift and pushes the
+path down (faded out between ~70 and ~84 deg in `glide()`, so it never tips onto its
+back), `diveDrag` 0.3 -> 0.4. Full W from a glide: ~60 deg after 2 s, ~85 deg (nearly
+straight down) after 4 s; a 5 s dive drops 132 m (was 92). The rider pitches up to -89
+deg (`wingPitch` 1.0, path-angle clamp -1.3 rad). Trade-off: pulling out of a full
+vertical dive climbs ~18 m (from a shallower one, more). Landing a steep dive projected
+almost all of the speed away (160 km/h in, 16 out), so landings with wingsuit time keep
+at least `diveCarry` 0.6 of the whole speed (browser: 129 km/h in, 128 out with boost).
+
+### Session 2h (2026-12-01): landmarks
+
+Ten rare set pieces (`world/landmarks.js` places them, `art/landmarks.js` builds them):
+a chairlift with moving chairs, a wooden ski hut (sometimes with a snowman), an alpine
+chapel, an igloo, snowmen (one or two), a parked groomer, a stone cairn with prayer
+flags, a wooden lookout tower, a rock arch spanning the track and a hot-air balloon.
+- **Rarity:** each chunk rolls `landmarkChance` 0.22 from its own seeded RNG (separate
+  from the props' stream, so trees and rocks keep their layout), then picks a type by
+  `landmarkWeights`. None before `landmarkMinD` (220 m). Over 205 km of chunks: one
+  every ~430 m; hut every 2.8 km, lift 3.2, balloon 3.7, snowman 3.9, cairn and igloo
+  4.5, tower and groomer 5.1, arch 6.6, chapel 6.8. A roll whose piece finds no valid
+  spot leaves the chunk empty.
+- **Placement:** every piece checks its whole spot before writing anything: off the
+  track by its radius over its length (the track bends), not `isKeepClear` (kickers,
+  ledge lines, cliff landings), `normal.y >= 0.82`, not near a rock face, and a footprint
+  drop limit. Buildings sit on their highest corner with a stone plinth reaching down.
+  The igloo turns its entrance to the low side (an uphill tunnel gets buried). The
+  groomer pitches and rolls to the ground under its tracks. The lift runs down the fall
+  line 24-46 m off the track with both cables at least 3.8 m over the snow; the arch
+  stands square across the track with ~9 m+ clear above it and no kicker within 14 m.
+- **Rendering:** like the props: one InstancedMesh per kit (17, glow parts separate,
+  drawn with the new self-lit `materials.glow`), a fixed block per chunk slot,
+  zero-scaled when unused and hidden while no slot uses the kit (no draw call). Lift
+  chairs run round the cable loop at 2.2 m/s and balloons bob, in `Landmarks.update`.
+- **Collision:** circles per piece join the chunk's prop colliders (lift towers and
+  terminals, building halves, arch legs). Other props keep out of each piece's
+  footprint (`blocks()`). The balloon has none, and so has the arch's span: a wingsuit
+  flight can clip through the rock.
+- `?lm=<type>` (e.g. `?lm=lift`) forces that type into every chunk where it fits.
+- Sim: all three riders 90 / 89 / 92 km/h, never under 11 km/h, 0 height steps
+  (after the dead-stop fix below).
+
+### Session 2h fix: no dead stops in dips
+
+With the landmarks in, the `none` rider's line changed and it dead-stopped at seed 5,
+d 1471 m: a closed dip on a gorge wall that steering, the ollie and the wingsuit all
+failed to leave. Two causes, two fixes:
+- **Terrain (gorge entries):** as a valley narrows, the wall (a function of `u / W`)
+  moves inward, so at a fixed spot it rises ~12 m over 50 m: a dam ahead. The wall's
+  gullies would lead out, but the fluted spines were laid out in plain metres (`uv / 19`),
+  so they cut across the narrowing wall and a crest could close the gully off. Spines are
+  now laid out in width-scaled units (`uv / (W * SPINE_U)`, `SPINE_U` 26) and move in
+  with the wall. Narrow valleys pack them closer, so the crest rounding grows with
+  `W^-1.25` (top normalised): the sharpest wall crease stays at ~0.028 (cliff-face level),
+  0 height steps. Closed dips (no lower point on a 3 m ring) in 6 seeds x 3 km: 71 -> 22,
+  gorges 60 -> ~1; the rest are 5-25 cm.
+- **Physics (any dip at zero speed):** speed is a scalar >= 0 and the heading is clamped
+  within `maxHeading` of downhill, so in a dip whose far rim rises ahead, speed sat at 0
+  and the nose could not turn round. Even a 5 cm wind-ripple dip on a flat (some on the
+  track) held a rider who came in at 2 m/s. Now below `creepSpeed` (2.5 m/s) the rider
+  skates on (`creepAccel` 4 m/s^2 against the slope); the heading clamp keeps that
+  pointing downhill, so it always leads out. Normal riding never gets this slow.
+- Check: a rider dropped at 2 m/s into every closed dip of 12 seeds x 3 km, three
+  headings each: 102 dips, 0 stuck (before: 15 of 27 at 6 seeds).
+
 ### Not verified
+- **Landmarks on phones:** up to ~1.3k triangles each, most kits hidden most of the
+  time; not measured on a device.
+- **Speed blur on phones**: one extra full-screen pass at >108 km/h. If it costs
+  frames, drop TAPS on the mobile tier or render the blur at half resolution.
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
   `MeshStandardMaterial` + ACES (per the spec) makes every pixel more expensive.
   Open `?debug` on a mid-range phone and read the fps line. If it's short, the
@@ -478,9 +715,9 @@ no stalls (slowest 50 km/h), cliff landings unchanged (median ~9 m/s).
    precached.
 4. **Park features from the spec:** mustard rails (a `grind` state), gates and markers,
    glossy ice patches, cyan boost strips.
-5. **Wingsuit + parachute:** new states `wingsuit` (from `air` on action after N s)
-   and `parachute` (from `wingsuit`), landing back into `ride`. Cliff bands exist now
-   (`hf.nextCliff(d)` gives the lip); a wingsuit section would want a taller face.
+5. **Wingsuit follow-ups** (the wingsuit itself is in, session 2f): wingtip vapour
+   trails and a wind-rush sound, a `parachute` state from `wingsuit`, and maybe a
+   taller cliff face as a wingsuit launch (`hf.nextCliff(d)` gives the lip).
 6. **Map polish:** (2c did track corduroy, per-ground tint, AO, props, ridgelines.)
    Still open: a lip highlight on ledge edges and step tops (a "drop ahead" cue);
    rock-band terraces on gorge walls still show some vertex-colour sawtooth, and the

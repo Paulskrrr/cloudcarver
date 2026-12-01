@@ -4,11 +4,14 @@
 // Collision is circle vs circle in the xz plane, skipped when the rider is above the prop.
 // It is soft: overlapping riders are pushed out (see Player.deflectOffProps), never stopped.
 // Every visible prop registers a collider sized to its footprint.
+// Rare landmarks (world/landmarks.js) are placed first in each chunk; props keep out of
+// their footprint and their colliders join the chunk's list.
 import * as THREE from 'three';
 import { PHYS, WORLD } from '../config.js';
 import { buildPineVariants, buildRockGeometry, buildShrubGeometry } from '../art/props.js';
 import { lerp, smoothstep, TAU } from '../core/math.js';
 import { mulberry32 } from '../core/rng.js';
+import { Landmarks } from './landmarks.js';
 
 const STRIDE = 4; // collider: x, z, radius, topY
 const EDGE = WORLD.chunkWidth / 2 - 6; // keep props on the terrain mesh (around the valley centre)
@@ -64,7 +67,7 @@ export class Obstacles {
     this.shrubs = inst(this.shrubGeo, materials.tree, this.slots * this.shrubsPer, false);
     this.meshes = [...this.trees, this.rocks, this.outcrops, this.shrubs];
 
-    const perSlot = t + this.rocksPer + this.outcropsPer + this.shrubsPer + 4;
+    const perSlot = t + this.rocksPer + this.outcropsPer + this.shrubsPer + 4 + 12; // + landmark colliders
     this.colliders = [];
     this.colliderCount = new Int32Array(this.slots);
     this.slotK = new Int32Array(this.slots).fill(-0x80000000);
@@ -80,6 +83,8 @@ export class Obstacles {
     this._c = new THREE.Color();
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this._n = new THREE.Vector3();
+
+    this.landmarks = new Landmarks(scene, heightfield, this.slots, materials, this);
   }
 
   /**
@@ -122,6 +127,9 @@ export class Obstacles {
     this._slot = slot;
     let n = 0;
     const L = this.L;
+    const lm = this.landmarks;
+    lm.populate(slot, k);
+    for (let i = 0; i < lm.cols.length; i += 4) n = this._collider(n, lm.cols[i], lm.cols[i + 1], lm.cols[i + 2], lm.cols[i + 3]);
     const d0 = k * L;
     const dMid = d0 + L / 2;
     const Wm = hf.widthAt(dMid);
@@ -191,7 +199,7 @@ export class Obstacles {
         const sy = s * (0.88 + rng() * 0.3);
         const tone = 0.9 + rng() * 0.18;
         const cliff = hf.normal(x, z, this._n).y < 0.74 || this._nearWall(x, z, 2.5 + pine.footRadius * s * 0.5); // no pines on rock bands or at face feet
-        if (cliff || hf.isKeepClear(x, d) || (Math.abs(u) < 12 && d < WORLD.safeStart)) {
+        if (cliff || hf.isKeepClear(x, d) || lm.blocks(x, z, pine.footRadius * s * 0.8) || (Math.abs(u) < 12 && d < WORLD.safeStart)) {
           mesh.setMatrixAt(id, this._zero);
           continue;
         }
@@ -224,7 +232,7 @@ export class Obstacles {
       const s = 0.7 + rng() * 0.75;
       const yaw = rng() * TAU;
       const tone = 0.92 + rng() * 0.14;
-      if (hf.normal(x, z, this._n).y < 0.68 || hf.isKeepClear(x, d) || this._nearWall(x, z, 2.5)) {
+      if (hf.normal(x, z, this._n).y < 0.68 || hf.isKeepClear(x, d) || this._nearWall(x, z, 2.5) || lm.blocks(x, z, 0.6 * s)) {
         this.shrubs.setMatrixAt(id, this._zero);
         continue;
       }
@@ -283,7 +291,7 @@ export class Obstacles {
       const tone = 0.92 + rng() * 0.16;
       const tiltX = (rng() - 0.5) * 0.3;
       const tiltZ = (rng() - 0.5) * 0.3;
-      if (hf.isKeepClear(x, d) || (Math.abs(u) < 14 && d < WORLD.safeStart) || this._nearWall(x, z, 2.5 + sx)) {
+      if (hf.isKeepClear(x, d) || (Math.abs(u) < 14 && d < WORLD.safeStart) || this._nearWall(x, z, 2.5 + sx) || lm.blocks(x, z, sx)) {
         this.rocks.setMatrixAt(id, this._zero);
         if (ps === sx) prev = false;
         continue;
@@ -317,7 +325,7 @@ export class Obstacles {
         x = hf.valleyX(d) + u;
         z = -d;
         const ny = hf.normal(x, z, this._n).y;
-        ok = onFace ? ny < 0.62 && d > lip + 0.5 : ny > 0.4 && ny < 0.76 && !hf.isKeepClear(x, d);
+        ok = (onFace ? ny < 0.62 && d > lip + 0.5 : ny > 0.4 && ny < 0.76 && !hf.isKeepClear(x, d)) && !lm.blocks(x, z, 3);
       }
       if (!ok) {
         this.outcrops.setMatrixAt(id, this._zero);
@@ -393,6 +401,7 @@ export class Obstacles {
   }
 
   dispose() {
+    this.landmarks.dispose();
     for (const m of this.meshes) {
       m.removeFromParent();
       m.dispose();

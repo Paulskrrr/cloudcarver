@@ -1,11 +1,18 @@
-// Keyboard + touch/mouse. Exposes a steer value in [-1, 1] and a one-shot action.
-//   Desktop: A/D or arrows steer, Space = ollie / start / restart.
-//   Touch:   drag horizontally anywhere (relative to where the finger went down, clamped);
-//            a short tap = ollie / start / restart.
+// Keyboard + touch/mouse. Exposes two axes in [-1, 1], steer and fwd, and two one-shots:
+// action and wing. fwd: +1 = forward (tuck on the board, dive in the wingsuit),
+// -1 = back (brake on the board, flare in the wingsuit).
+//   Desktop: A/D or left/right steer, W/S or up/down = fwd, Space = ollie / start,
+//            Q = wingsuit open / fold.
+//   Touch:   drag anywhere, relative to where the finger went down (clamped):
+//            sideways steers, up/down is fwd (past a dead zone, so carving doesn't brake);
+//            a short tap = ollie / start; the wing button (right edge) = wingsuit.
 import { clamp } from '../core/math.js';
 
 const LEFT = new Set(['KeyA', 'ArrowLeft']);
 const RIGHT = new Set(['KeyD', 'ArrowRight']);
+const FWD = new Set(['KeyW', 'ArrowUp']);
+const BACK = new Set(['KeyS', 'ArrowDown']);
+const DEAD_Y = 0.25; // share of the drag range ignored vertically
 const TAP_MS = 250;
 const TAP_PX = 12;
 
@@ -14,9 +21,16 @@ export class Input {
     this.target = target;
     this.left = false;
     this.right = false;
+    this.fwdKey = false;
+    this.backKey = false;
     this.action = false;
+    this.wing = false;
     this.steer = 0;
     this.keySteer = 0;
+    this.fwd = 0;
+    this.keyFwd = 0;
+    this.touchFwd = 0;
+    this.anchorY = 0;
     this.pointerId = null;
     this.anchorX = 0;
     this.startX = 0;
@@ -30,28 +44,34 @@ export class Input {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
       if (LEFT.has(e.code)) this.left = true;
       else if (RIGHT.has(e.code)) this.right = true;
+      else if (FWD.has(e.code)) this.fwdKey = true;
+      else if (BACK.has(e.code)) this.backKey = true;
       else if (e.code === 'Space') {
         if (!e.repeat) this.action = true;
+      } else if (e.code === 'KeyQ') {
+        if (!e.repeat) this.wing = true;
       } else return;
       e.preventDefault();
     };
     this.onKeyUp = (e) => {
       if (LEFT.has(e.code)) this.left = false;
       else if (RIGHT.has(e.code)) this.right = false;
+      else if (FWD.has(e.code)) this.fwdKey = false;
+      else if (BACK.has(e.code)) this.backKey = false;
     };
     this.onBlur = () => {
-      this.left = this.right = false;
+      this.left = this.right = this.fwdKey = this.backKey = false;
       this.pointerId = null;
-      this.touchSteer = 0;
+      this.touchSteer = this.touchFwd = 0;
     };
     this.onPointerDown = (e) => {
       if (this.pointerId !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
       this.pointerId = e.pointerId;
       this.anchorX = this.startX = e.clientX;
-      this.startY = e.clientY;
+      this.anchorY = this.startY = e.clientY;
       this.downAt = performance.now();
       this.moved = false;
-      this.touchSteer = 0;
+      this.touchSteer = this.touchFwd = 0;
     };
     this.onPointerMove = (e) => {
       if (e.pointerId !== this.pointerId) return;
@@ -61,13 +81,18 @@ export class Input {
       if (dx > range) { this.anchorX = e.clientX - range; dx = range; }
       else if (dx < -range) { this.anchorX = e.clientX + range; dx = -range; }
       this.touchSteer = dx / range;
+      let dy = e.clientY - this.anchorY;
+      if (dy > range) { this.anchorY = e.clientY - range; dy = range; }
+      else if (dy < -range) { this.anchorY = e.clientY + range; dy = -range; }
+      const fy = -dy / range; // drag up = forward
+      this.touchFwd = Math.sign(fy) * clamp((Math.abs(fy) - DEAD_Y) / (1 - DEAD_Y), 0, 1);
       if (Math.abs(e.clientX - this.startX) > TAP_PX || Math.abs(e.clientY - this.startY) > TAP_PX) this.moved = true;
     };
     this.onPointerUp = (e) => {
       if (e.pointerId !== this.pointerId) return;
       if (!this.moved && performance.now() - this.downAt < TAP_MS) this.action = true;
       this.pointerId = null;
-      this.touchSteer = 0;
+      this.touchSteer = this.touchFwd = 0;
     };
     this.prevent = (e) => e.preventDefault();
 
@@ -91,12 +116,27 @@ export class Input {
     const rate = k === 0 ? 9 : 5;
     this.keySteer += clamp(k - this.keySteer, -rate * dt, rate * dt);
     this.steer = this.pointerId !== null ? this.touchSteer : this.keySteer;
+    const f = (this.fwdKey ? 1 : 0) - (this.backKey ? 1 : 0);
+    const fr = f === 0 ? 8 : 4;
+    this.keyFwd += clamp(f - this.keyFwd, -fr * dt, fr * dt);
+    this.fwd = this.pointerId !== null ? this.touchFwd : this.keyFwd;
   }
 
   consumeAction() {
     const a = this.action;
     this.action = false;
     return a;
+  }
+
+  consumeWing() {
+    const w = this.wing;
+    this.wing = false;
+    return w;
+  }
+
+  /** The on-screen wing button (touch) calls this. */
+  pressWing() {
+    this.wing = true;
   }
 
   dispose() {

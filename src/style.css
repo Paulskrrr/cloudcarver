@@ -310,6 +310,38 @@ body {
   }
 }
 
+/* Wingsuit button: small, right edge, vertically centred, clear of the steering thumb. */
+#wing-btn {
+  position: fixed;
+  right: calc(var(--safe-r) + 18px);
+  top: 50%;
+  width: 58px;
+  height: 58px;
+  margin-top: -29px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 24px rgba(63, 60, 94, 0.16);
+  color: #f47a32;
+  pointer-events: auto;
+  touch-action: none;
+  transition: background 0.15s, color 0.15s, transform 0.1s;
+}
+
+#wing-btn.on {
+  background: #f47a32;
+  color: #f7f8fc;
+}
+
+#wing-btn:active {
+  transform: scale(0.92);
+}
+
 /* Hidden but keeps its space, so the remaining HUD item doesn't jump sides. */
 .invisible {
   visibility: hidden;

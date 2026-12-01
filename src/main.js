@@ -5,6 +5,7 @@ import { detectQuality } from './quality.js';
 import { LIGHT } from './art/palette.js';
 import { Input } from './input/input.js';
 import { Game } from './game.js';
+import { SpeedBlur } from './fx/speedBlur.js';
 
 const quality = detectQuality();
 const canvas = document.getElementById('game');
@@ -26,6 +27,8 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const input = new Input(canvas);
 const game = new Game(quality, input);
+const blur = new SpeedBlur(renderer, quality);
+renderer.info.autoReset = false; // two renders per frame while blurring: count both
 
 let pixelRatio = quality.pixelRatio;
 function resize() {
@@ -34,6 +37,8 @@ function resize() {
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(w, h, false);
   game.resize(w, h);
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  blur.setSize(size.x, size.y);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
@@ -74,9 +79,13 @@ canvas.addEventListener('pointerup', tryLandscapeLock, { once: true });
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
-  if (portrait.matches) input.consumeAction();
-  else game.update(dt);
-  renderer.render(game.scene, game.camera);
+  if (portrait.matches) {
+    input.consumeAction();
+    input.consumeWing();
+  } else game.update(dt);
+  renderer.info.reset();
+  blur.update(dt, game.player.snapshot, game.camera);
+  blur.render(game.scene, game.camera);
   adapt(dt);
   if (debug) {
     fpsAcc += dt;
@@ -97,4 +106,4 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => game.saveProgress());
 
-if (debug) window.__cloudcarver = { game, renderer, quality };
+if (debug) window.__cloudcarver = { game, renderer, quality, blur };

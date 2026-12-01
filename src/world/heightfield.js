@@ -31,7 +31,10 @@ const LANE = 70; // m after the lip kept free of props (the landing lane)
 const CACHE = 16; // direct-mapped feature caches (fixed size: no memory growth)
 const NONE = -0x80000000;
 const BAND = 6; // m: height period of the rock-band terraces on the walls
+const SPINE_U = 26; // spine spacing across the valley, in width-scaled metres (m at width 1)
 const FLOOR = 48; // m: half-width of the valley floor at width 1
+const OUTER_IN = 112; // m from the valley centre: outer hills start past the rim (the old mesh edge was 110)
+const OUTER_FULL = 190;
 
 // Per-section parameters (blended between neighbours).
 const P_SLOPE = 0, P_WIDTH = 1, P_WALL = 2, P_NOISE = 3, P_RIPPLE = 4, P_MOGUL = 5;
@@ -546,17 +549,36 @@ export class Heightfield {
       }
     }
 
-    // Fluted spines on the walls: ridged noise stretched down the fall line.
+    // Fluted spines on the walls: ridged noise stretched down the fall line. Laid out
+    // across the valley in width-scaled units (uv / W, like the wall itself), so where
+    // the valley narrows the flutes move in with the wall. In plain metres they cut
+    // across a narrowing wall and a crest could close off a gully: a pit with no way out.
     const wallMask = smoothstep(FLOOR - 4, FLOOR + 14, a);
     if (wallMask > 0 && b[P_SPINE] > 0) {
-      const v = valueNoise(this.seed + 55, uv / 19, d / 70);
-      const n = 1.05 - Math.sqrt(v * v + 0.01); // 1 - |v| with a rounded crest (no crease)
+      const v = valueNoise(this.seed + 55, uv / (W * SPINE_U), d / 70);
+      // 1 - |v| with a rounded crest (no crease). Narrow valleys pack the flutes closer,
+      // so their crests get more rounding (c) to stay as soft; normalised to the same top.
+      const c = 0.1 * Math.pow(W, -1.25);
+      const n = ((1.05 - Math.sqrt(v * v + c * c)) / (1.05 - c)) * 0.95;
       h += b[P_SPINE] * 7 * wallMask * n * n;
     }
 
     // Far walls: big rolling peaks near the mesh edge so the horizon has a skyline.
     const far = smoothstep(60, 108, auv);
     if (far > 0) h += far * (12 + 13 * valueNoise(this.seed + 77, x / 60, d / 95));
+
+    // Outer land beyond the valley rim (reached by flying over the walls): rolling hills
+    // drawn as long ridges and gullies down the fall line. Every layer is stretched along
+    // d, so its downhill gradient stays small (<= ~0.2 summed, typically far less) and
+    // the base slope keeps winning: no closed pits a rider could land in and stall.
+    const outer = smoothstep(OUTER_IN, OUTER_FULL, auv);
+    if (outer > 0) {
+      const sw = valueNoise(this.seed + 201, x / 230, d / 900); // broad swells
+      const md = valueNoise(this.seed + 203, x / 85, d / 500); // smaller hills
+      const rv = valueNoise(this.seed + 205, x / 140, d / 700);
+      const rn = 1.05 - Math.sqrt(rv * rv + 0.01); // ridged: sharp crests, round gullies
+      h += outer * (36 * sw + 14 * md + 22 * rn * rn - 4);
+    }
 
     h += this.features(ut, d);
     return h;

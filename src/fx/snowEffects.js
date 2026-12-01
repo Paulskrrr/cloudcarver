@@ -88,6 +88,7 @@ export class SnowEffects {
 
     if (ev.ollie) this.ollie(ps);
     if (ev.landed) this.land(ps);
+    if (ev.boost > 0) this.boost(ps, ev.boost);
     if (ev.bumped && !this.touching && this.cooldown <= 0) this.brush(ps);
     this.touching = ev.bumped;
 
@@ -100,9 +101,42 @@ export class SnowEffects {
     }
   }
 
-  /** A fan of snow thrown off the active edge, to the outside of the turn. */
+  /**
+   * Wingsuit landing boost: a rooster tail of snow kicked up behind the board, thrown
+   * back and up as the rider surges forward. Bigger for a bigger boost.
+   */
+  boost(ps, amount) {
+    const k = clamp(amount / PHYS.wingLandBoost, 0.3, 1);
+    const p = ps.position;
+    const v = ps.velocity;
+    const hs = Math.hypot(v.x, v.z) || 1;
+    const fx = v.x / hs; // travel direction
+    const fz = v.z / hs;
+    const n = this.amount(22 * k);
+    for (let i = 0; i < n; i++) {
+      const back = rand(1, 3.5) * k;
+      const side = rand(-1, 1);
+      this.emit(
+        p.x - fx * rand(0.2, 0.8),
+        p.z - fz * rand(0.2, 0.8),
+        0.2,
+        v.x * rand(0.6, 0.85) - fx * back - fz * side * 1.6,
+        rand(1.5, 4.5) * k,
+        v.z * rand(0.6, 0.85) - fz * back + fx * side * 1.6,
+        rand(0.1, 0.18) * (0.8 + 0.4 * k),
+        rand(0.5, 0.9),
+        4,
+        2.6,
+        0.5,
+        rand(0, 0.12),
+      );
+    }
+  }
+
+  /** A fan of snow thrown off the active edge, to the outside of the turn (or, braking, off the heel edge). */
   spray(dt, ps) {
-    const lock = Math.abs(ps.steer);
+    const brake = Math.max(0, -(ps.fwd || 0));
+    const lock = Math.max(Math.abs(ps.steer), brake * 0.85);
     if (lock < 0.12) {
       this.carry = 0;
       return;
@@ -115,7 +149,7 @@ export class SnowEffects {
     this.carry += power * SPRAY_RATE * lerp(0.45, 1.5, loose) * this.density * dt;
     if (this.carry < 1) return;
 
-    const side = ps.steer >= 0 ? -1 : 1;
+    const side = Math.abs(ps.steer) >= brake * 0.85 ? (ps.steer >= 0 ? -1 : 1) : 1; // braking: heel edge
     const cx = Math.cos(ps.heading) * side; // across the board, outward
     const cz = Math.sin(ps.heading) * side;
     const fx = Math.sin(ps.heading); // along the board, nose first
