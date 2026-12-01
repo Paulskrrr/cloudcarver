@@ -81,6 +81,19 @@ npm i -g vercel
 vercel deploy --prod
 ```
 
+## Deploy (GitHub Pages)
+
+`.github/workflows/pages.yml` builds the game and publishes `dist/` on every push to
+`main`. In the repo, Settings → Pages → Source must be **GitHub Actions**: "Deploy from a
+branch" uploads the raw source, which shows an unstyled page and never starts the game.
+
+Pages serves from a subfolder, so the workflow passes it to Vite as `BASE_PATH`. To try
+that build locally:
+
+```bash
+BASE_PATH=/cloudcarver npm run build && BASE_PATH=/cloudcarver npm run preview
+```
+
 ## Other scripts
 
 - `npm run sim`: headless physics check. An autopilot rides 12 seeds through the real
