@@ -142,8 +142,18 @@ are unchanged).
   per leg, pelvis, spine, head, upper arm + forearm per side, hoses). Three geometry
   groups map to three shared materials: `mats.rider` (matte, `vertexColors`), `visor`
   and `boardBase`, which are the only glossy ones. So the rider draws in **3 calls (+3
-  shadow)** instead of 13 (+13). ~5.1k triangles (matte 4.8k, visor 154, base 144).
-  The old `jacket`, `pants`, `helmet` and `board` materials are gone.
+  shadow)** instead of 13 (+13). The old `jacket`, `pants`, `helmet` and `board`
+  materials are gone.
+- **Smooth joints (second pass).** Legs, arms and torso are each ONE tapered lathe
+  (`limb()`: radius keyframes + hemispherical caps) with *blended* skin weights:
+  shin->thigh across the knee, thigh->pelvis at the hip, pelvis->spine through the
+  waist, forearm->upper arm at the elbow, and the top of the shoulder ball stays 60%
+  on the spine so a raised arm stretches a soft deltoid out of the torso. Everything
+  else is still rigid (weight 1 on one bone). Gloves have a thumb.
+- **Budget:** ~11k triangles (matte 10.5k, visor 330, base 260) but only ~5.9k
+  vertices: each material part is welded with `mergeVertices` after merging, so
+  shared vertices are skinned once. Raise/lower the segment counts in `limb()`,
+  `ring()`, `capsule()` and the helmet sphere to trade smoothness for triangles.
 - **Animation:** the existing hooks are unchanged (carve lean on the root, air tuck,
   landing compression scaled by impact, align to the ground normal). New: the crouch drops the
   hips and a 2-bone IK bends the knees, so the boots stay on the board (the old
@@ -155,7 +165,7 @@ are unchanged).
   to non-indexed before merging. `frustumCulled = false`: skinned bounds go stale and
   the rider is always on screen.
 - Checked in the browser: title, chase camera, heelside and toeside carves, ollie, and
-  close orbit views. Scene total 23-27 draw calls on desktop. `npm run build` passes.
+  close orbit views, and a forced 0.7 landing crouch. Scene total 23-27 draw calls on desktop. `npm run build` passes.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
