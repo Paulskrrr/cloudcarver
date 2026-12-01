@@ -349,14 +349,15 @@ body {
 }
 
 /* Round touch buttons share the gear's look: frosted pastel disc, soft shadow, 52px.
-   Wingsuit: right edge, vertically centred, clear of the steering thumb. */
+   Wingsuit: right edge, a little above centre, clear of the steering thumb. */
 #wing-btn {
   position: fixed;
   right: calc(var(--safe-r) + 18px);
-  top: 50%;
+  /* Floor keeps the nitro button above it on screen on very short landscape phones. */
+  top: max(50%, calc(var(--safe-t) + 160px));
   width: 52px;
   height: 52px;
-  margin-top: -26px;
+  margin-top: -82px; /* centred, then raised 56px: easier to reach with the thumb resting lower */
   display: grid;
   place-items: center;
   padding: 0;
@@ -471,10 +472,10 @@ body {
 #nitro-btn {
   position: fixed;
   right: calc(var(--safe-r) + 18px);
-  top: 50%;
+  top: max(50%, calc(var(--safe-t) + 160px)); /* same anchor as the wing button */
   width: 52px;
   height: 52px;
-  margin-top: -92px; /* wing button's -26px, minus its height and a 14px gap */
+  margin-top: -148px; /* wing button's -82px, minus its height and a 14px gap */
   display: grid;
   place-items: center;
   padding: 0;

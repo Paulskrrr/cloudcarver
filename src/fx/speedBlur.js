@@ -2,7 +2,7 @@
 // heading for, sharp in the middle (the rider, the line ahead) and smeared toward the
 // edges, with a faint cold haze there: air rushing past.
 //
-// Cost only while fast: below the threshold the scene renders straight to the screen as
+// Cost only while moving: below SOFT_SPEED the scene renders straight to the screen as
 // before. Above it, it renders into a half-float target and one full-screen pass does
 // the radial blur. The target must be drawn exactly like the screen (tone mapping and
 // sRGB per material, fog mixed in afterwards), or fogged terrain changes colour every
@@ -12,6 +12,10 @@ import * as THREE from 'three';
 import { clamp, damp, smoothstep } from '../core/math.js';
 
 const SPEED = [30, 54]; // m/s: none .. full blur (108 .. 194 km/h)
+// A light, soft edge blur already at ordinary riding speed, so going faster reads as a
+// gradual build rather than an effect switching on: up to SOFT of full by SOFT_SPEED.
+const SOFT_SPEED = [16, 34]; // m/s (58 .. 122 km/h)
+const SOFT = 0.3;
 const AMOUNT = 0.075; // share of the distance to the centre smeared over, at full blur
 
 const vertexShader = /* glsl */ `
@@ -93,7 +97,9 @@ export class SpeedBlur {
   }
 
   update(dt, ps, camera) {
-    this.strength = damp(this.strength, smoothstep(SPEED[0], SPEED[1], ps.speed), 2.5, dt);
+    const soft = SOFT * smoothstep(SOFT_SPEED[0], SOFT_SPEED[1], ps.speed);
+    const full = smoothstep(SPEED[0], SPEED[1], ps.speed);
+    this.strength = damp(this.strength, soft + (1 - soft) * full, 2.5, dt);
     // Stream out of the point the rider is heading for (its velocity, projected).
     const v = ps.velocity;
     const sp = v.length();

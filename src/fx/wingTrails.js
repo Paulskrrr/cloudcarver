@@ -1,19 +1,25 @@
 // Wingtip light trails: two thin glowing ribbons streaming from the gloves (the wing
-// tips) while the wingsuit flies fast. Same ring-buffer ribbon as CarveTrail, but both
+// tips) the whole time the wingsuit is out: short and faint in a slow glide, long and
+// bright in a dive. A fainter, shorter pair streams from the hands in a board dive. Same ring-buffer ribbon as CarveTrail, but both
 // trails share one geometry (one draw call), they fade by age rather than distance, and
 // each ribbon is turned to face the camera so it reads from any angle.
 // Reads Rider.tipL / tipR (world positions, set in Rider.update): list the rider before
 // this module in Game.visuals.
 import * as THREE from 'three';
 import { PALETTE } from '../art/palette.js';
-import { smoothstep } from '../core/math.js';
+import { damp, lerp, smoothstep } from '../core/math.js';
 
 const N = 40; // points per trail
 const SPACING = 0.45; // m between points
-const LIFE = 0.32; // s until a point has faded out (~12 m at dive speed)
+const LIFE = [0.14, 0.36]; // s until a point has faded out: slow .. fast (~2.5 m .. ~15 m long)
 const NEAR = [2.5, 6.5]; // m from the camera: the trail streams back toward it, so fade it out up close
 const HALF = 0.05; // m half-width at the head
-const SPEED = [28, 38]; // m/s: invisible below, full above (glide ~26, full dive ~43)
+const SPEED = [16, 40]; // m/s: shortest / faintest .. longest / brightest (glide ~26, full dive ~43)
+const MIN_I = 0.3; // intensity at the slow end: always there, just quiet
+// Board dive (lying on the board): its own, subtler slipstream off the hands.
+const PRONE_I = 0.45; // x the wingsuit's intensity at the same speed
+const PRONE_LIFE = 0.7; // x the wingsuit's trail length
+const PRONE_HALF = 0.6; // x the wingsuit's width
 
 const vert = /* glsl */ `
   attribute float aTime;
@@ -79,7 +85,7 @@ export class WingTrails {
       fragmentShader: frag,
       uniforms: {
         uTime: { value: 0 },
-        uLife: { value: LIFE },
+        uLife: { value: LIFE[1] },
         uNear: { value: new THREE.Vector2(NEAR[0], NEAR[1]) },
         uCore: { value: new THREE.Color(0xffffff) },
         uGlow: { value: new THREE.Color(PALETTE.cyan) },
@@ -103,6 +109,9 @@ export class WingTrails {
     this.idx.fill(0);
     this.idxAttr.needsUpdate = true;
     this.t = 0;
+    this.life = LIFE[1];
+    this.style = 1;
+    this.half = HALF;
     for (const tr of this.trails) {
       tr.head = tr.count = 0;
       tr.connected = false;
@@ -124,7 +133,18 @@ export class WingTrails {
   update(dt, ps) {
     this.t += dt;
     this.material.uniforms.uTime.value = this.t;
-    const k = ps.state === 'wingsuit' ? smoothstep(SPEED[0], SPEED[1], ps.speed) * ps.wing : 0;
+    // Strength and length follow speed; wings out vs lying on the board picks the style.
+    const f = smoothstep(SPEED[0], SPEED[1], ps.speed);
+    const base = MIN_I + (1 - MIN_I) * f;
+    const wing = ps.state === 'wingsuit' ? ps.wing : 0;
+    const prone = smoothstep(0, 1, this.rider.prone);
+    const k = base * Math.max(wing, prone * PRONE_I);
+    const mix = wing > 0.02 ? 1 : prone > 0.02 ? 0 : this.style; // 1 wingsuit .. 0 board dive
+    this.style = damp(this.style, mix, 4, dt);
+    // Eased, since a uniform change re-times the whole drawn trail at once.
+    this.life = damp(this.life, lerp(LIFE[0], LIFE[1], f) * lerp(PRONE_LIFE, 1, this.style), 3, dt);
+    this.material.uniforms.uLife.value = this.life;
+    this.half = HALF * lerp(PRONE_HALF, 1, this.style);
     if (k < 0.02) {
       for (const tr of this.trails) tr.connected = false; // what's drawn fades out by age
       return;
@@ -137,7 +157,7 @@ export class WingTrails {
     if (tr.connected && tip.distanceTo(tr.last) < SPACING) return;
     // Width across the trail, facing the camera.
     const d = tr.connected ? this._d.subVectors(tip, tr.last) : this._d.set(0, 0, -1);
-    const w = this._w.crossVectors(d, this._c.subVectors(this.camera.position, tip)).normalize().multiplyScalar(HALF);
+    const w = this._w.crossVectors(d, this._c.subVectors(this.camera.position, tip)).normalize().multiplyScalar(this.half);
     tr.last.copy(tip);
     const h = tr.head;
     const v = (tr.base + h) * 6;
