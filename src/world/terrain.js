@@ -15,6 +15,7 @@ import { WORLD } from '../config.js';
 import { PALETTE } from '../art/palette.js';
 import { smoothstep } from '../core/math.js';
 import { valueNoise } from '../core/rng.js';
+import { Forest } from './forest.js';
 
 const C = (hex) => new THREE.Color(hex);
 const COL = {
@@ -33,6 +34,9 @@ const OUTER_GROW = 0.12; // outer column spacing growth per m from the focus (0.
 const FOLLOW_FROM = 150; // m past the rim before the outer columns start following the rider
 const FOLLOW_STEP = 200; // m the rider must move from the focus before it re-centres
 const SKIRT = 12; // m the seam skirts hang below a chunk's front and back edges
+// Mountain shading (art/mountains.js) fades in over these distances from the valley
+// centre, in width-scaled metres: past the floor's edge (48), up the walls and beyond.
+const WILD = [50, 66];
 
 const GROUND_KEYS = Object.keys(WORLD.grounds);
 const G_GROOMED = GROUND_KEYS.indexOf('groomed');
@@ -131,12 +135,17 @@ export class Terrain {
       geo.setAttribute('position', pos);
       geo.setAttribute('normal', nor);
       geo.setAttribute('color', col);
+      // x: mountain weight, y: baked hollow shade (both for art/mountains.js)
+      const mtn = new THREE.BufferAttribute(new Float32Array(this.vertsPerChunk * 2), 2);
+      mtn.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aMtn', mtn);
       const mesh = new THREE.Mesh(geo, materials.terrain);
       mesh.receiveShadow = true;
       mesh.castShadow = quality.terrainCastShadow;
       scene.add(mesh);
       this.chunks.push({ mesh, geo, k: null, gen: -1, slot: s });
     }
+    this.forest = new Forest(scene, heightfield, quality, materials);
     this.gw = new Float32Array(GROUND_KEYS.length);
     // Groomer "corduroy": bands parallel to the track, at least 4 columns per period
     // so they never alias (desktop 3.5 m, mobile 7 m: about one groomer pass).
@@ -302,6 +311,7 @@ export class Terrain {
     const pos = chunk.geo.attributes.position.array;
     const nor = chunk.geo.attributes.normal.array;
     const col = chunk.geo.attributes.color.array;
+    const mtn = chunk.geo.attributes.aMtn.array;
     const seed = hf.seed;
     const gw = this.gw;
     const cordK = this.cordK;
@@ -317,6 +327,7 @@ export class Terrain {
       const moguls = gw[G_MOGULS];
       const rocky = gw[G_ROCKY];
       const tx = hf.centerX(d); // the track (zig-zags across the valley floor)
+      const width = hf.widthAt(d);
       // Ambient-occlusion strength per ground: powder is pillowy (soft hollows), moguls
       // get the deepest troughs so the bumps read at speed.
       const aoK = 2.6 + 1.6 * moguls - 0.8 * powder;
@@ -409,6 +420,9 @@ export class Terrain {
           r += (COL.ramp.r - r) * t; gg += (COL.ramp.g - gg) * t; b += (COL.ramp.b - b) * t;
         }
         col[v] = r; col[v + 1] = gg; col[v + 2] = b;
+        const m = (v / 3) * 2;
+        mtn[m] = smoothstep(WILD[0], WILD[1], Math.abs(u) / width) * (kr > 0 ? 0 : 1);
+        mtn[m + 1] = hollow;
         v += 3;
       }
     }
@@ -420,21 +434,28 @@ export class Terrain {
         pos[dst] = pos[src]; pos[dst + 1] = pos[src + 1] - SKIRT; pos[dst + 2] = pos[src + 2];
         nor[dst] = nor[src]; nor[dst + 1] = nor[src + 1]; nor[dst + 2] = nor[src + 2];
         col[dst] = col[src]; col[dst + 1] = col[src + 1]; col[dst + 2] = col[src + 2];
+        const ms = (src / 3) * 2, md = (dst / 3) * 2;
+        mtn[md] = mtn[ms]; mtn[md + 1] = mtn[ms + 1];
       }
     }
     const a = chunk.geo.attributes;
     a.position.needsUpdate = true;
     a.normal.needsUpdate = true;
     a.color.needsUpdate = true;
+    a.aMtn.needsUpdate = true;
     chunk.geo.computeBoundingSphere();
     chunk.k = k;
     chunk.gen = this.gen;
 
-    if (props) this.obstacles.populate(chunk.slot, k);
+    if (props) {
+      this.obstacles.populate(chunk.slot, k);
+      this.forest.populate(chunk.slot, k);
+    }
     this.lastBuildMs = performance.now() - t0;
   }
 
   dispose() {
+    this.forest.dispose();
     for (const ch of this.chunks) {
       ch.mesh.removeFromParent();
       ch.geo.dispose();

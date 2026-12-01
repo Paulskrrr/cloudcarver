@@ -3,6 +3,9 @@
 // the goggle visor and the board base.
 import * as THREE from 'three';
 import { PALETTE, FINISH } from './palette.js';
+import { addMountains, installAir } from './mountains.js';
+
+installAir(); // before any material compiles
 
 /**
  * Soft Fresnel rim (§2): adds a low-intensity tint at grazing angles so rolling snow
@@ -30,6 +33,9 @@ function addRim(material, litColor, shadeColor, strength) {
           float rimSun = 0.5;
         #endif
         float rimSnow = smoothstep(0.3, 0.75, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
+        #ifdef MOUNTAIN_RIM
+          rimSnow *= 1.0 - 0.85 * vMtn.x; // a glow along mountain silhouettes reads as blur
+        #endif
         outgoingLight += mix(uRimShade * 0.7, uRimLit * 1.15, rimSun) * (rimF * uRimStrength * rimSnow);
         #include <opaque_fragment>`,
       );
@@ -41,7 +47,9 @@ function addRim(material, litColor, shadeColor, strength) {
 export function createMaterials() {
   const std = (o) => new THREE.MeshStandardMaterial({ metalness: 0, ...o });
   return {
-    terrain: addRim(std({ vertexColors: true, roughness: FINISH.matte }), PALETTE.skyHorizon, PALETTE.skyMid, FINISH.rimStrength),
+    terrain: addMountains(
+      addRim(std({ vertexColors: true, roughness: FINISH.matte, defines: { STANDARD: '', MOUNTAIN_RIM: '' } }), PALETTE.skyHorizon, PALETTE.skyMid, FINISH.rimStrength),
+    ),
     tree: std({ vertexColors: true, roughness: FINISH.matteFoliage }),
     rock: std({ vertexColors: true, roughness: FINISH.matteRock, flatShading: true }), // boulders + outcrops: facet colours and snow caps are per vertex
     // The whole rider (suit, trim, boots, board deck) in one matte vertex-coloured material;

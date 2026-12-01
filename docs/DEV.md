@@ -203,6 +203,46 @@ tone mapped. Haze is by elevation (pure fog colour below ~-2°), so they rise ou
 fogged end of the valley. Profiles are integer-frequency sine octaves (closed loop),
 calm on purpose (spec: no high-frequency noise). 1 draw call, 1k triangles.
 
+## Side mountains from flight altitude (2026-12-01)
+
+Report: "the mountains on the side still look quite bad" (smooth, muddy, soft against
+the sky). Causes, found by toggling each in a frozen wingsuit pose (same seed, spot and
+camera, before/after):
+1. **Speed blur** (the smear at 36+ m/s): the radial blur treated the whole frame alike, so
+   the nearest mountain flank at the screen edge was smeared like the snow underfoot.
+2. **Fog**: `FogExp2` at 2/fogFar is already 27% at 100 m and 63% at 0.5 fogFar, so
+   everything past ~150 m melted into peach (and the valley washed out). Fog off showed
+   fine geometry.
+3. **Smooth shading on coarse geometry**: outer columns are 11-27 m apart, so vertex
+   colour and normals can't carry rock, snow or ridges; the shaded (-x) flank got only
+   hemisphere light, so it read as one muddy periwinkle-brown mass; the Fresnel rim added
+   a halo on its silhouette.
+Not causes: vertex resolution as such (wireframe is fine), tone mapping, shadows.
+
+Changes (visual only; heightfield, track and collisions untouched):
+- `speedBlur.js`: blur only what is near, by the depth buffer (`REACH` 16-60 m); far
+  mountains, ridges and sky stay sharp. Retuned for the new top speed: `SPEED` [30, 66],
+  `AMOUNT` 0.095. Costs a depth texture on the target (mobile: no MSAA, so no resolve).
+- Fog is now linear `THREE.Fog` from 0.3 x fogFar, and `art/mountains.js` `installAir()`
+  overrides `fog_fragment`: the middle distance goes lilac, the last stretch melts into
+  the horizon colour (distant ridges read as silhouettes). `AIR` in `palette.js`.
+- `art/mountains.js` `addMountains()`: per-pixel shading off the valley floor (vertex
+  attribute `aMtn`: weight past 50-66 width-scaled m, baked hollow AO). Two triangle
+  lattices tilt the normal (11x8 m facets plus 46x30 m planes), rock/snow is picked per
+  facet with hard anti-aliased edges, quiet strata, snow lodged in the rock, a warm
+  bounce light for the side facing away from the sun, no rim glow. `MOUNTAIN` in
+  `palette.js`. Facets fade out when smaller than a few pixels.
+- `world/forest.js`: ~36 (mobile) / 80 (desktop) small snowy pines per chunk in groves
+  on gentle ground more than 72 m off the centre: scale cues. One InstancedMesh, no
+  colliders, no shadows (`quality.forestPerChunk`).
+- `art/ridges.js`: two extra bands below the horizon (receding foothills) fill the open
+  air down-valley.
+Measured on an M1 (headless Chrome, 1500x810 at 1.33x, frozen poses, median frame incl.
+readback): desktop 10-11.7 -> 12-12.9 ms, +1 draw call, +35k tris; `?q=low` (844x390
+at 2x) 2.3-3.2 -> 3.0-3.4 ms, +1 call, +15k tris. Not measured on a phone. Terrain chunk
+build is a little slower (forest placement, ~1 ms). `npm run sim` is unchanged.
+The pines on the walls have no colliders: a rider landing up there passes through them.
+
 ## Art spec: implementation notes and deviations
 
 Implemented: palette and finishes (§2), shared materials with a Fresnel rim on the

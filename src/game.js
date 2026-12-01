@@ -2,7 +2,7 @@
 // The best distance is saved while riding. Owns the world, player and visual modules,
 // and calls update(dt, playerState) on each.
 import * as THREE from 'three';
-import { PALETTE } from './art/palette.js';
+import { PALETTE, AIR } from './art/palette.js';
 import { createMaterials, disposeMaterials } from './art/materials.js';
 import { Sky } from './art/sky.js';
 import { Lighting } from './art/lighting.js';
@@ -35,8 +35,9 @@ export class Game {
 
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color(PALETTE.skyHorizon);
-    // §3: exponential fog in the horizon colour. density*far = 2 -> ~98% fogged at fogFar.
-    scene.fog = new THREE.FogExp2(PALETTE.skyHorizon, 2 / quality.fogFar);
+    // §3 fog, ending in the horizon colour at fogFar. Linear (smoothstep) from AIR.near
+    // with a lilac middle distance (art/mountains.js), so the side mountains stay crisp.
+    scene.fog = new THREE.Fog(PALETTE.skyHorizon, quality.fogFar * AIR.near, quality.fogFar);
     this.camera = new THREE.PerspectiveCamera(CAMERA.fovBase, 1, 0.1, quality.fogFar + 30);
 
     this.mats = createMaterials();
