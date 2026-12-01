@@ -40,8 +40,10 @@
     </button>
 
     <!-- Wingsuit button: touch screens only, while riding (Q on a keyboard). -->
-    <button id="wing-btn" class="hidden" type="button" tabindex="-1" aria-label="Wingsuit" aria-pressed="false">
-      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="16" cy="8.5" r="3.2"/><path d="M16 12.5c-1.4 0-2.3.6-3 1.6L3.8 21.4l8.6-.8 1.4 6c.2.9 1.4.9 1.6 0L16 23l.8 3.6c.2.9 1.4.9 1.6 0l1.4-6 8.6.8-9.2-7.3c-.7-1-1.6-1.6-3-1.6z"/></svg>
+    <button id="wing-btn" class="hidden" type="button" tabindex="-1" aria-label="Wingsuit">
+      <svg class="icon-wing" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="16" cy="8.5" r="3.2"/><path d="M16 12.5c-1.4 0-2.3.6-3 1.6L3.8 21.4l8.6-.8 1.4 6c.2.9 1.4.9 1.6 0L16 23l.8 3.6c.2.9 1.4.9 1.6 0l1.4-6 8.6.8-9.2-7.3c-.7-1-1.6-1.6-3-1.6z"/></svg>
+      <!-- Shown instead while flying: the button then folds the wings, back to the board. -->
+      <svg class="icon-board" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><g transform="rotate(45 16 16)"><rect x="10.5" y="2" width="11" height="28" rx="5.5" fill="currentColor"/><path d="M12.5 11h7M12.5 21h7" stroke-width="2.8" stroke-linecap="round"/></g></svg>
     </button>
 
     <div id="title" class="screen">
@@ -54,7 +56,7 @@
         <div id="title-best" class="sub"></div>
         <div class="cta" data-hint data-keys="Press Space to ride" data-touch="Tap to ride"></div>
       </div>
-      <div class="hint title-hint" data-hint data-keys="A / D to carve · W / S to tuck / brake (dive / flare in flight) · Space to ollie · Q to fly · E for nitro once big jumps fill it" data-touch="Drag sideways to carve, up / down to tuck / brake · Tap to ollie · Wing button to fly · Big jumps charge nitro"></div>
+      <div class="hint title-hint" data-hint data-keys="A / D to carve · W / S to tuck / brake (dive / flare in flight) · Space to ollie · Q to fly · E for nitro once big jumps fill it" data-touch="Drag sideways to carve, up / down to tuck / brake · Tap to ollie, also with your other thumb while steering · Wing button to fly · Big jumps charge nitro"></div>
     </div>
 
     <!-- Settings: opened from the gear on the title screen only (never mid-ride). -->

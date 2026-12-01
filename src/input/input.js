@@ -5,7 +5,8 @@
 //            Q = wingsuit open / fold, E = nitro (once charged).
 //   Touch:   drag anywhere, relative to where the finger went down (clamped):
 //            sideways steers, up/down is fwd (past a dead zone, so carving doesn't brake);
-//            a short tap = ollie / start; the wing button (right edge) = wingsuit,
+//            a short tap = ollie / start; while one thumb steers, a second finger going
+//            down anywhere = ollie at once; the wing button (right edge) = wingsuit,
 //            the nitro button above it (shown once charged) = nitro.
 import { clamp } from '../core/math.js';
 
@@ -69,7 +70,16 @@ export class Input {
       this.touchSteer = this.touchFwd = 0;
     };
     this.onPointerDown = (e) => {
-      if (this.pointerId !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (this.pointerId !== null) {
+        // A second finger: jump on touch-down (no wait for the release, timing matters
+        // off a kicker) and leave the first finger steering.
+        if (e.pointerId !== this.pointerId) {
+          this.action = true;
+          this.moved = true; // the first finger's own release must not add a second jump
+        }
+        return;
+      }
       this.pointerId = e.pointerId;
       this.anchorX = this.startX = e.clientX;
       this.anchorY = this.startY = e.clientY;

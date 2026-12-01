@@ -83,10 +83,10 @@ renderer.setAnimationLoop(() => {
     input.consumeAction();
     input.consumeWing();
   } else game.update(dt);
+  adapt(dt); // before drawing: a resize clears the canvas
   renderer.info.reset();
   blur.update(dt, game.player.snapshot, game.camera);
   blur.render(game.scene, game.camera);
-  adapt(dt);
   if (debug) {
     fpsAcc += dt;
     fpsFrames++;

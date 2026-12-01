@@ -16,13 +16,13 @@ prompt to turn it sideways and pauses the ride.
 | Action            | Desktop                 | Touch                                         |
 | ----------------- | ----------------------- | --------------------------------------------- |
 | Steer / carve     | `A` / `D` or `←` / `→`  | Drag left/right anywhere (relative to touch start) |
-| Ollie             | `Space`                 | Short tap                                     |
-| Wingsuit (open / fold; fold high up to dive flat on the board) | `Q` | Wing button, right edge |
+| Ollie             | `Space`                 | Short tap, or a second finger while steering  |
+| Wingsuit (open / fold; fold high up to dive flat on the board) | `Q` | Wing button, right edge (shows a board while flying) |
 | Tuck / brake (board), dive / flare (wingsuit) | `W` / `S` or `↑` / `↓` | Drag up / down |
 | Start             | `Space`                 | Short tap                                     |
 | Settings          | Gear on the start screen | Gear on the start screen                     |
 
-Settings (show/hide distance and speed) are only reachable from the start screen,
+Settings (show distance and speed, both off by default; sound; music) are only reachable from the start screen,
 between rides.
 
 ## Run

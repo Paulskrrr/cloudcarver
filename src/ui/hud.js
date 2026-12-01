@@ -83,7 +83,7 @@ export class Hud {
     const wing = ps.state === 'wingsuit';
     if (wing !== this.lastWing) {
       this.wingBtn.classList.toggle('on', wing);
-      this.wingBtn.setAttribute('aria-pressed', String(wing));
+      this.wingBtn.setAttribute('aria-label', wing ? 'Back to board' : 'Wingsuit'); // CSS swaps the icon
       this.lastWing = wing;
     }
     // Nitro charge bar: up when a jump adds to it, gone BAR_HOLD s after it has filled.

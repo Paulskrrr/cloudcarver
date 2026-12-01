@@ -254,7 +254,9 @@ export class Terrain {
     // are only stale for the layout get a couple of extra rebuilds per frame.
     const here = first + this.behind;
     let relayout = 2;
-    for (let n = 0; n < this.count && (budget > 0 || relayout > 0); n++) {
+    // The range is lopsided (more chunks ahead than behind), so the alternation has to
+    // run past `count` to reach the far end; offsets outside the range are skipped.
+    for (let n = 0; n < 2 * this.count && (budget > 0 || relayout > 0); n++) {
       const k = here + (n & 1 ? (n + 1) >> 1 : -(n >> 1));
       if (k < first || k >= first + this.count) continue;
       const ch = this.chunks[this.slotFor(k)];
