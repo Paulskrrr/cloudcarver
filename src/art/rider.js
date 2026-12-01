@@ -516,7 +516,8 @@ export class Rider {
     this._v = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
     this._pose = {};
-    // World positions of the wing tips (the gloves), refreshed while the wings are out.
+    // World positions of the wing tips (the gloves), refreshed while the wings are out
+    // or the rider lies on the board.
     // WingTrails reads these.
     this.tipL = new THREE.Vector3();
     this.tipR = new THREE.Vector3();
@@ -729,8 +730,8 @@ export class Rider {
     }
 
     const jets = ps.nitroBurn > 0;
-    if (w > 0 || jets) this.root.updateMatrixWorld(true);
-    if (w > 0) {
+    if (w > 0 || pr > 0 || jets) this.root.updateMatrixWorld(true);
+    if (w > 0 || pr > 0) {
       b[B.foreL].localToWorld(this.tipL.copy(TIP));
       b[B.foreR].localToWorld(this.tipR.copy(TIP));
     }
