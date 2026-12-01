@@ -752,6 +752,16 @@ failed to leave. Two causes, two fixes:
   brightness, slower smoothing (0.25-0.3 s), a soft high "rush" band while airborne, and
   8 s noise loops with DC removed and a 0.3 s equal-power crossfade at the seam.
 
+### Music
+- **Soundtrack** (`audio/music/cloudcarver.m4a`, a Suno instrumental, 3:38, AAC 128 kbps,
+  ~3.5 MB, encoded from the 48 kHz WAV with ffmpeg). Streamed from an `<audio>` element
+  through `createMediaElementSource` into its own gain (0.3) straight to the destination,
+  so it bypasses the effects master: separate "Music" toggle in Settings (on by default).
+  Fades in on the first key / tap, pauses (after a short fade) while the page is hidden
+  and resumes where it left off. Loops with `loop = true`: the song fades in and out by
+  itself (about -36 dB at both ends), so the small AAC loop gap is inaudible. Precached by
+  the service worker like everything else (raised Workbox's 2 MB per-file cap to 6 MB).
+
 ### Not verified
 - **Sound by ear:** levels and timbres are first guesses; checked only that the context
   runs and nothing throws.

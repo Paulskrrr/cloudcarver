@@ -1,9 +1,18 @@
-// Procedural sound (Web Audio, no assets): calm, soft, toy-like.
+// Sound effects are procedural (Web Audio, no assets): calm, soft, toy-like. The one
+// asset is the music track, streamed from an <audio> element (a 3.5 min song decoded into
+// a buffer would be ~80 MB of floats on a phone) and routed through its own gain, so the
+// "Sound" and "Music" settings are independent.
+import musicUrl from './music/cloudcarver.m4a?url';
+
 // Looping layers (wind, carve hiss, nitro roar) are noise buffers through filters, created
 // once and steered every frame with smoothed gains. One-shots (pop, thump, chimes...) build
 // a few short-lived nodes. The AudioContext is made on the first user gesture (browsers and
 // iOS block audio before that). Without Web Audio every method quietly does nothing.
 const MASTER = 0.55;
+// Music: the track is mastered at about -14 LUFS; 0.3 (-10.5 dB) sits it under the
+// effects. It fades in over ~1 s. The song fades in and out itself, so a plain
+// element loop needs no crossfade.
+const MUSIC = { gain: 0.3, fadeIn: 0.4, fadeOut: 0.12 };
 const SMOOTH = 0.08; // s, time constant for continuous parameters
 // Flying: no periodic flutter (a steady 7 Hz amplitude wobble read as a helicopter).
 // Instead slow, irregular gusts (two incommensurate slow sines) nudge the level and the
@@ -23,6 +32,9 @@ export class GameAudio {
   constructor() {
     this.ctx = null;
     this.enabled = true; // the "Sound" setting
+    this.musicOn = true; // the "Music" setting
+    this.musicEl = null;
+    this.musicPause = 0; // pending pause-after-fade timer
     this.hidden = false; // page hidden
     this.bumpCool = 0;
     this.lastNitro = 0;
@@ -33,10 +45,11 @@ export class GameAudio {
     this.onVisibility = () => {
       this.hidden = document.hidden;
       this.applyMaster();
+      this.applyMusic();
       if (!this.ctx) return;
       try {
         if (this.hidden) this.ctx.suspend?.();
-        else if (this.enabled) this.ctx.resume?.();
+        else if (this.enabled || this.musicOn) this.ctx.resume?.();
       } catch {
         /* ignore */
       }
@@ -51,7 +64,10 @@ export class GameAudio {
     if (!this.supported) return;
     try {
       if (!this.ctx) this.build();
-      if (this.ctx && this.ctx.state !== 'running' && this.enabled && !this.hidden) this.ctx.resume();
+      if (this.ctx && this.ctx.state !== 'running' && (this.enabled || this.musicOn) && !this.hidden) this.ctx.resume();
+      // iOS only lets media start inside a gesture: if an earlier play() was refused
+      // (e.g. coming back from the background), this tap retries it.
+      if (this.musicEl?.paused) this.applyMusic();
     } catch {
       this.supported = false;
     }
@@ -63,6 +79,32 @@ export class GameAudio {
     if (!this.ctx) return;
     try {
       if (this.enabled && !this.hidden) this.ctx.resume?.();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  setMusic(on) {
+    this.musicOn = !!on;
+    if (!this.ctx) return;
+    try {
+      if (this.musicOn && !this.hidden) this.ctx.resume?.();
+    } catch {
+      /* ignore */
+    }
+    this.applyMusic();
+  }
+
+  /** Fade the music to where the settings and page visibility say; play / pause the element. */
+  applyMusic() {
+    if (!this.musicEl) return;
+    const on = this.musicOn && !this.hidden;
+    clearTimeout(this.musicPause);
+    try {
+      this.musicGain.gain.setTargetAtTime(on ? MUSIC.gain : 0, this.ctx.currentTime, on ? MUSIC.fadeIn : MUSIC.fadeOut);
+      if (on) this.musicEl.play()?.catch?.(() => {}); // refused without a gesture: unlock() retries
+      // Pause once the fade-out is done, so the song resumes where it left off.
+      else this.musicPause = setTimeout(() => this.musicEl?.pause(), MUSIC.fadeOut * 5000);
     } catch {
       /* ignore */
     }
@@ -80,6 +122,7 @@ export class GameAudio {
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     this.master.connect(ctx.destination);
+    this.buildMusic(ctx);
 
     // Shared noise buffers (looped); each layer starts at a different offset. The last
     // 0.3 s crossfades into the first, so the loop seam neither clicks nor thumps.
@@ -155,6 +198,23 @@ export class GameAudio {
     loop(this.noise, 1.1).connect(this.nitroFilter).connect(this.nitroGain).connect(this.master);
 
     this.applyMaster();
+    this.applyMusic();
+  }
+
+  buildMusic(ctx) {
+    try {
+      const el = new Audio();
+      el.loop = true;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.src = musicUrl;
+      this.musicGain = ctx.createGain();
+      this.musicGain.gain.value = 0;
+      ctx.createMediaElementSource(el).connect(this.musicGain).connect(ctx.destination);
+      this.musicEl = el;
+    } catch {
+      this.musicEl = null; // no music, effects still work
+    }
   }
 
   /** Call once per frame after the player update. */
@@ -298,7 +358,11 @@ export class GameAudio {
     window.removeEventListener('pointerdown', this.onGesture, true);
     window.removeEventListener('keydown', this.onGesture, true);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    clearTimeout(this.musicPause);
     try {
+      this.musicEl?.pause();
+      this.musicEl?.removeAttribute('src');
+      this.musicEl = null;
       this.ctx?.close?.();
     } catch {
       /* ignore */

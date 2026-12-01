@@ -33,7 +33,8 @@ export default defineConfig({
       },
       workbox: {
         // Precache every file the build emits, so the game runs fully offline.
-        globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest,json}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest,json,m4a}'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024, // the music track is ~3.5 MB (default cap 2 MB)
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         clientsClaim: true,

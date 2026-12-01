@@ -64,6 +64,7 @@ export class Game {
     this.settings = new Settings((s) => {
       this.hud.applySettings(s);
       this.audio.setEnabled(s.sound);
+      this.audio.setMusic(s.music);
     });
     this.best = loadBest();
     this.mode = 'title';
