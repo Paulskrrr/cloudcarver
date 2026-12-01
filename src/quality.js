@@ -8,9 +8,9 @@ export const LOW = {
   shadowMapSize: 1024,
   shadowExtent: 16, // half-size of the shadow frustum in metres
   shadowRadius: 2,
-  terrainSegX: 44,
-  terrainSegZ: 40,
-  terrainOuterCols: 12, // per side, over the hills beyond the valley rim
+  terrainSegX: 64, // valley columns (~1.5 m on the track, ~7 m at the rim)
+  terrainSegZ: 34, // rows per 64 m chunk (~1.9 m)
+  terrainOuterCols: 18, // per side, over the hills beyond the valley rim
   terrainCastShadow: false,
   chunksBehind: 1,
   chunksAhead: 5,
@@ -35,9 +35,9 @@ export const HIGH = {
   shadowMapSize: 2048,
   shadowExtent: 34,
   shadowRadius: 4,
-  terrainSegX: 88,
-  terrainSegZ: 64,
-  terrainOuterCols: 18,
+  terrainSegX: 128, // ~0.8 m on the track, ~3.6 m at the rim
+  terrainSegZ: 52, // ~1.2 m
+  terrainOuterCols: 32,
   terrainCastShadow: true,
   chunksBehind: 1,
   chunksAhead: 6,
