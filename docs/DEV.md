@@ -761,6 +761,9 @@ failed to leave. Two causes, two fixes:
   and resumes where it left off. Loops with `loop = true`: the song fades in and out by
   itself (about -36 dB at both ends), so the small AAC loop gap is inaudible. Precached by
   the service worker like everything else (raised Workbox's 2 MB per-file cap to 6 MB).
+- **Service worker** (`src/sw.js`, vite-plugin-pwa `injectManifest`): hand-written so the
+  precached song answers `Range` requests with a 206 (`RangeRequestsPlugin`). Safari / iOS
+  won't play media from a worker that returns a plain 200, which the generated worker did.
 
 ### Not verified
 - **Sound by ear:** levels and timbres are first guesses; checked only that the context
