@@ -13,8 +13,8 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { clamp, damp, lerp, smoothstep } from '../core/math.js';
-import { PHYS } from '../config.js';
+import { TAU, clamp, damp, lerp, smoothstep } from '../core/math.js';
+import { PHYS, TRICK } from '../config.js';
 import { PALETTE } from './palette.js';
 
 const X = new THREE.Vector3(1, 0, 0);
@@ -39,6 +39,91 @@ const PRONE_BOARD = new THREE.Vector3(0.2 - 0.205, 0.95, 0.065);
 const SEP_MAX = 0.34; // m
 const SQUAT = 0.92; // crouch of the deep squat after a board dive
 const TIP = new THREE.Vector3(0.01, -0.33, 0); // glove tip, in the forearm bone's frame
+
+// Tricks (see TRICK in config): the board spins about its own centre, in the board bone's
+// frame (bind: 0.065 / 0.205 below and behind the pivot); body flips and spins turn the
+// whole rider about the hips.
+const BOARD_C = new THREE.Vector3(-0.065, -0.205, 0);
+const BODY_C = new THREE.Vector3(0.03, 0.58, 0);
+const TRICK_DEFS = Object.fromEntries(TRICK.list.map((t) => [t.name, t]));
+
+/**
+ * The pose of trick `name` at progress u (0..1), written into `o`: the rotation finishes
+ * at ~85% and the rest settles, so the landing pose is always clean. env is the
+ * tuck-and-release envelope shared by every trick.
+ */
+function trickPose(name, u, o) {
+  const env = smoothstep(0, 0.16, u) * (1 - smoothstep(0.72, 1, u));
+  const turn = smoothstep(0.06, 0.86, u);
+  o.env = env;
+  o.board = 0; // board rotation: 0 none, else set boardAxisA (and boardAxisB for two axes)
+  o.body = 0; // whole-rider rotation angle about bodyAxis
+  o.tuck = 0;
+  o.lift = 0; // body up (m)
+  o.drop = 0; // board down under the boots (m)
+  o.arms = 0; // arms out wide
+  o.reach = 0; // arms forward (grabbing the knees)
+  switch (name) {
+    case 'ollie':
+      // Nose pops up, the back foot levels it out: the board pitches and settles.
+      o.board = 1;
+      o.boardAxisA = X;
+      o.boardAngleA = 0.42 * Math.sin(Math.PI * smoothstep(0, 0.8, u)) * (1 - 0.4 * smoothstep(0.3, 0.7, u));
+      o.boardAngleB = 0;
+      o.tuck = 0.55;
+      o.lift = 0.1;
+      o.drop = 0.03;
+      o.arms = 0.25;
+      break;
+    case 'kickflip':
+    case 'heelflip':
+      o.board = 1;
+      o.boardAxisA = Z; // the board's long axis
+      o.boardAngleA = (name === 'kickflip' ? 1 : -1) * TAU * turn;
+      o.boardAngleB = 0;
+      o.tuck = 0.6;
+      o.lift = 0.13;
+      o.drop = 0.22;
+      o.arms = 0.45;
+      break;
+    case 'shoveit':
+      o.board = 1;
+      o.boardAxisA = Y;
+      o.boardAngleA = TAU * turn;
+      o.boardAngleB = 0;
+      o.tuck = 0.5;
+      o.lift = 0.1;
+      o.drop = 0.1;
+      o.arms = 0.35;
+      break;
+    case 'treflip':
+      // 360 shove-it and kickflip at once.
+      o.board = 2;
+      o.boardAxisA = Y;
+      o.boardAngleA = TAU * turn;
+      o.boardAxisB = Z;
+      o.boardAngleB = TAU * turn;
+      o.tuck = 0.65;
+      o.lift = 0.14;
+      o.drop = 0.24;
+      o.arms = 0.5;
+      break;
+    case 'spin360':
+      o.bodyAxis = Y;
+      o.body = -TAU * turn;
+      o.tuck = 0.45;
+      o.arms = 0.7;
+      break;
+    case 'backflip':
+      // About the board's long axis: rider facing +x, so +z turns the head backward.
+      o.bodyAxis = Z;
+      o.body = TAU * turn;
+      o.tuck = 0.8;
+      o.reach = 0.9;
+      break;
+  }
+  return o;
+}
 
 // Rig dimensions (metres). Bind pose = straight legs, arms hanging.
 const ANKLE_Y = 0.22;
@@ -426,6 +511,11 @@ export class Rider {
     this._qW = new THREE.Quaternion();
     this._qS = new THREE.Quaternion();
     this._e = new THREE.Euler();
+    this._qT = new THREE.Quaternion();
+    this._qT2 = new THREE.Quaternion();
+    this._v = new THREE.Vector3();
+    this._v2 = new THREE.Vector3();
+    this._pose = {};
     // World positions of the wing tips (the gloves), refreshed while the wings are out.
     // WingTrails reads these.
     this.tipL = new THREE.Vector3();
@@ -459,6 +549,7 @@ export class Rider {
     this.sepTilt = 0;
     this.sepRoll = 0;
     this.wasGrounded = true;
+    this.trick = null; // { def, t } while a trick plays
     this.t = 0;
   }
 
@@ -500,6 +591,20 @@ export class Rider {
       this.sepRoll = Math.random() * 2 - 1;
     }
     this.wasGrounded = grounded;
+
+    // Tricks: started by the player (events.trick), timed here. Down early (or into the
+    // wings), it wraps up fast rather than snapping.
+    if (ps.events.trick && TRICK_DEFS[ps.events.trick]) {
+      this.trick = { def: TRICK_DEFS[ps.events.trick], t: 0 };
+      this.sepAmp = 0; // the board stays with the trick, not dropping away
+    }
+    let tk = null;
+    if (this.trick) {
+      this.trick.t += dt * (grounded || ps.wing > 0 || ps.prone ? 4 : 1);
+      const u = this.trick.t / this.trick.def.dur;
+      if (u >= 1) this.trick = null;
+      else tk = trickPose(this.trick.def.name, u, this._pose);
+    }
     let sepT = 0;
     if (ps.state === 'air' && f < 0.01 && this.squatT < 0) {
       sepT = this.sepAmp * clamp(ps.above / 1.8, 0.2, 1) * smoothstep(0.05, 0.3, ps.tImpact) * smoothstep(0, 0.15, ps.airTime);
@@ -510,7 +615,7 @@ export class Rider {
     // In flight the body pivots about the hips, which ride HIP_REST above the physics point.
     this.root.position.copy(ps.position);
     this.root.position.y += HIP_REST * f;
-    this.mesh.position.set(0, -HIP_REST * f + 0.5 * this.sep, 0);
+    this.mesh.position.set(0, -HIP_REST * f + 0.5 * this.sep + (tk ? tk.lift * tk.env : 0), 0);
     this.up.lerp(grounded ? ps.normal : Y, 1 - Math.exp(-14 * dt)).normalize();
 
     const carve = grounded ? -ps.steer * clamp(ps.speedFrac * 1.6, 0, 1) * 0.6 : 0;
@@ -529,7 +634,7 @@ export class Rider {
     c *= 1 - f; // flying: legs straight
     if (ps.events.landed) this.crouch = Math.max(this.crouch, clamp(0.3 + ps.events.landImpact * 0.04, 0.3, 0.7));
     this.crouch = damp(this.crouch, c, 7, dt);
-    const k = this.crouch;
+    const k = tk ? Math.max(this.crouch, tk.tuck * tk.env) : this.crouch; // tricks tuck fast, undamped
 
     const b = this.bones;
     // Hips drop and sit back a touch; knees solve to keep the boots on the board.
@@ -550,7 +655,9 @@ export class Rider {
     // leading (nose-side) arm rides higher than the trailing one.
     const swing = 0.25 + this.lean * 1.3;
     // A tuck pulls the arms in.
-    const spread = 0.45 + 0.55 * this.air + 0.2 * Math.abs(this.lean) - 0.3 * Math.max(0, grounded ? ps.fwd : 0);
+    let spread = 0.45 + 0.55 * this.air + 0.2 * Math.abs(this.lean) - 0.3 * Math.max(0, grounded ? ps.fwd : 0);
+    const reach = tk ? tk.reach * tk.env : 0; // backflip: hands to the knees
+    if (tk) spread += (tk.arms - 0.9 * tk.reach) * tk.env;
     // Flying, both arms go straight out to the sides (a slight sweep back toward the
     // feet) and stretch the membrane taut; a little flutter keeps it alive.
     // Faster, it flutters harder.
@@ -559,8 +666,8 @@ export class Rider {
     // Board dive: elbows out to the sides, hands gripping the rails by the chest, with
     // a little buffeting at speed.
     const buffet = Math.sin(this.t * 23) * 0.03 * speedK * pr;
-    b[B.armL].rotation.set(lerp(lerp(spread + 0.25, out + flap, w), 1.45 + buffet, pr), 0, lerp(lerp(swing, -0.12, w), 0.75, pr));
-    b[B.armR].rotation.set(lerp(lerp(-spread + 0.1, -out - flap, w), -1.45 - buffet, pr), 0, lerp(lerp(swing - 0.15, -0.12, w), 0.75, pr));
+    b[B.armL].rotation.set(lerp(lerp(spread + 0.25, out + flap, w), 1.45 + buffet, pr), 0, lerp(lerp(swing + reach, -0.12, w), 0.75, pr));
+    b[B.armR].rotation.set(lerp(lerp(-spread + 0.1, -out - flap, w), -1.45 - buffet, pr), 0, lerp(lerp(swing - 0.15 + reach, -0.12, w), 0.75, pr));
     const elbow = (0.55 + 0.4 * k) * (1 - w) + 0.06 * w;
     b[B.foreL].rotation.z = lerp(elbow, 1.6, pr);
     b[B.foreR].rotation.z = lerp(elbow + 0.15 * (1 - w), 1.6, pr);
@@ -576,6 +683,15 @@ export class Rider {
     if (this.sep > 0) bq.multiply(this._qS.setFromEuler(this._e.set(this.sepTilt * this.sep * 1.6, 0, this.sepRoll * this.sep * 0.9)));
     b[B.board].position.lerpVectors(BOARD_PIVOT_V, PRONE_BOARD, pr);
     b[B.board].position.y -= this.sep;
+    if (tk && tk.board) {
+      // Spin the board about its own centre: rotate, then shift the bone so the centre stays put.
+      const qt = this._qT.setFromAxisAngle(tk.boardAxisA, tk.boardAngleA);
+      if (tk.board === 2) qt.multiply(this._qT2.setFromAxisAngle(tk.boardAxisB, tk.boardAngleB));
+      const off = this._v.copy(BOARD_C).applyQuaternion(qt).sub(BOARD_C).negate().applyQuaternion(bq);
+      bq.multiply(qt);
+      b[B.board].position.add(off);
+      b[B.board].position.y -= tk.drop * tk.env;
+    }
     b[B.highback].scale.set(1, Math.max(1e-3, 1 - pr), 1);
     b[B.hose].rotation.set(Math.sin(this.t * 2.3) * 0.025 + this.hoseLag + Math.sin(this.t * 17) * 0.05 * speedK, 0, this.air * 0.05);
 
@@ -601,6 +717,16 @@ export class Rider {
       this.root.quaternion.multiply(this._qB).multiply(this._qP).multiply(this._qF);
     }
     this.root.quaternion.multiply(this._qR);
+    if (tk && tk.body) {
+      // Flip / spin the whole rider about the hips (BODY_C, lifted with the body).
+      const qt = this._qT.setFromAxisAngle(tk.bodyAxis, tk.body);
+      const c = this._v.copy(BODY_C);
+      c.y += this.mesh.position.y;
+      const off = this._v2.copy(c).applyQuaternion(qt);
+      off.subVectors(c, off).applyQuaternion(this.root.quaternion);
+      this.root.position.add(off);
+      this.root.quaternion.multiply(qt);
+    }
 
     const jets = ps.nitroBurn > 0;
     if (w > 0 || jets) this.root.updateMatrixWorld(true);

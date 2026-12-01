@@ -32,12 +32,12 @@ export class RideState {
       p.boostTime -= dt;
       boostDrag = 1 - 0.6 * smoothstep(0, PHYS.wingBoostHold, p.boostTime);
     }
-    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag * (1 - PHYS.tuckDrag * tuck) * boostDrag;
+    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag * (1 - PHYS.tuckDrag * tuck) * boostDrag * (1 - PHYS.rampDragEase * p.speedRamp());
     a -= PHYS.turnDrag * Math.abs(steer) * v;
     a -= PHYS.brakeDecel * brake * smoothstep(PHYS.brakeFloor[0], PHYS.brakeFloor[1], v);
     const nitro = p.nitroPush(v);
     a += nitro;
-    p.speed = clamp(v + a * dt, 0, Math.max(nitro > 0 ? PHYS.nitroMaxSpeed : PHYS.maxSpeed, v)); // over the top speed (a dive): only drag brings it down
+    p.speed = clamp(v + a * dt, 0, Math.max(nitro > 0 ? PHYS.nitroMaxSpeed : p.maxSpeed(), v)); // over the top speed (a dive): only drag brings it down
     if (p.speed < PHYS.creepSpeed) p.speed = Math.min(PHYS.creepSpeed, p.speed + PHYS.creepAccel * dt); // skate out of dips
 
     // Steering, plus gravity swinging the nose toward the fall line.
@@ -80,7 +80,7 @@ export class RideState {
       hf.height(p.pos.x, p.pos.z); // sets kickerWeight: an ollie off the lip stacks with its pop
       p.vel.set(vx, vyGround + PHYS.ollieImpulse + PHYS.ollieKickerPop * this.kickerPop(hf.kickerWeight), vz);
       p.events.ollie = true;
-      p.setState('air', { ollie: true, hang: true });
+      p.setState('air', { ollie: true, hang: true, kicker: hf.kickerWeight });
       return;
     }
 

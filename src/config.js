@@ -11,6 +11,13 @@ export const PHYS = {
   turnDrag: 0.05, // extra decel per unit of |steer| per m/s
   refTopSpeed: 28,
   maxSpeed: 44, // ~158 km/h: only a tuck on a steep pitch gets near it
+  // Long runs: the board gets faster, gently. Over rampStart..rampEnd seconds of riding (smoothstep)
+  // the top speed grows by rampSpeedGain and ground drag eases by rampDragEase (the clamp alone
+  // would not do it: cruise speed is set by drag). ~+16% cruise / +18% cap by 4.5 min.
+  rampStart: 100,
+  rampEnd: 280,
+  rampSpeedGain: 0.18,
+  rampDragEase: 0.25,
   // W / S on the board. Tuck: drag x (1 - tuckDrag) at full tuck (cruise slope settles
   // near 38 m/s instead of 28). Brake: extra deceleration, fading out at low speed so
   // braking can slow you right down but never stops the run.
@@ -121,11 +128,11 @@ export const PHYS = {
   // nitroPerJump x smoothstep(nitroJump) of the air's peak height above the snow, so a
   // plain ollie on the flat (peaks ~1.7 m) or a small kicker (~2.5 m) earns ~nothing, a
   // medium one (~4 m) nearly the full share, a large one, a drop, or an ollie off a small
-  // kicker the full share: about three good jumps fill it. Wingsuit flights don't count (they're jumps, not flights). Fired, the
+  // kicker the full share: about 5-6 good jumps fill it (~8 typical ones). Wingsuit flights don't count (they're jumps, not flights). Fired, the
   // back jets push for nitroTime s: + nitroAccel m/s^2 along the travel direction (on the
   // snow, in the air and in the wingsuit), fading out toward nitroMaxSpeed. Afterwards the
-  // usual over-top-speed low drag lets it bleed off. Sim: ~1 full charge per 1-1.6 km.
-  nitroPerJump: 0.4,
+  // usual over-top-speed low drag lets it bleed off. Sim (track rider, firing at full): ~1 full charge per 4 km.
+  nitroPerJump: 0.18,
   nitroJump: [2, 4.5], // m of peak height above the snow: none .. full share
   nitroTime: 5, // s
   nitroAccel: 16, // m/s^2
@@ -139,6 +146,27 @@ export const PHYS = {
   ghostTime: 0.35, // s the rider then passes through props
 
   riderRadius: 0.4,
+};
+
+// Tricks: purely visual, never touch the physics. When Space pops an ollie, the player
+// predicts the air (Player.predictAir: same gravity and hang as AirState) and, with
+// some chance, the rider throws a trick that fits in it with landMargin s to spare.
+// Off a kicker the chance is much higher. Q pressed mid-trick waits for it to finish.
+export const TRICK = {
+  chanceFlat: 0.35, // per ollie on open snow whose air fits a trick
+  chanceKicker: 0.85, // per ollie off a kicker lip (kickerWeight > kickerAt)
+  kickerAt: 0.4,
+  landMargin: 0.2, // s between the end of the trick and the landing (predicted)
+  // dur: s (quick); minPeak: m above the snow the air must reach; weight: pick odds.
+  list: [
+    { name: 'ollie', dur: 0.42, minPeak: 0.8, weight: 1 },
+    { name: 'kickflip', dur: 0.48, minPeak: 1.2, weight: 1.4 },
+    { name: 'heelflip', dur: 0.48, minPeak: 1.2, weight: 1.1 },
+    { name: 'shoveit', dur: 0.45, minPeak: 1.1, weight: 1.1 }, // 360 shove-it
+    { name: 'treflip', dur: 0.58, minPeak: 1.4, weight: 0.9 }, // 360 flip
+    { name: 'spin360', dur: 0.68, minPeak: 2.2, weight: 1.2 }, // frontside 360
+    { name: 'backflip', dur: 0.72, minPeak: 2.6, weight: 1.3 },
+  ],
 };
 
 export const WORLD = {
@@ -205,16 +233,16 @@ export const WORLD = {
   stepLength: 18, // m
   stepMinD: 400,
 
-  kickerCell: 160, // at most one kicker per cell (ramp + landing + run-out must fit)
-  kickerChance: 0.95,
+  kickerCell: 100, // at most one kicker per cell (run-in + ramp + landing + run-out must fit; the cell is the binding limit on frequency)
+  kickerChance: 1,
   // Three kicker sizes. len = ramp length (m), lip = slope of the lip relative to the
   // run (the ramp is a parabola, so its height is lip * len / 2), hw = half-width (m).
   // Peak air above the snow (track rider, no ollie): small ~1.5-2.5 m, medium ~3-4 m,
   // large ~5-7 m. Landings stay soft: impact ~ sqrt(2 g peak), 12 m/s at 7 m.
   kickerSizes: [
-    { name: 'small', weight: 0.4, len: [7, 9], lip: [0.1, 0.14], hw: [3.5, 4.5] },
-    { name: 'medium', weight: 0.35, len: [11, 14], lip: [0.17, 0.22], hw: [4.5, 5.5] },
-    { name: 'large', weight: 0.25, len: [16, 20], lip: [0.24, 0.3], hw: [5.5, 7] },
+    { name: 'small', weight: 0.2, len: [7, 9], lip: [0.1, 0.14], hw: [3.5, 4.5] },
+    { name: 'medium', weight: 0.4, len: [11, 14], lip: [0.17, 0.22], hw: [4.5, 5.5] },
+    { name: 'large', weight: 0.4, len: [16, 20], lip: [0.24, 0.3], hw: [5.5, 7] },
   ],
   kickerSpread: 6, // max lateral offset from the track centre
   rollerCell: 260,

@@ -199,6 +199,7 @@ export class GameAudio {
 
     // One-shots
     if (e.ollie) this.pop(t);
+    if (e.trick) this.burst(t, 2600, 1.3, 0.16, 0.05, 0.02, 900, 'bandpass', 0.05); // the flick
     if (e.landed) this.thump(t, num(e.landImpact));
     if (e.bumped && this.bumpCool === 0) {
       this.knock(t);
