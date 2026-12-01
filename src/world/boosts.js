@@ -12,6 +12,8 @@ const AIR_R = 3.2;
 const GROUND_BOOST = 9; // m/s
 const AIR_BOOST = 7;
 const REACH = 1.3; // m: rider radius added to the ring's
+const GROUND_CHANCE = 0.3; // per 64 m chunk: roughly one half ring every 200 m
+const AIR_CHANCE = 0.18; // and one air ring every 350 m
 const MIN_D = 140; // m: nothing in the first stretch
 const PULSE = 0.45; // s: collected ring swells and fades
 
@@ -80,8 +82,8 @@ export class Boosts {
       list.push(g);
     };
     if (d0 >= MIN_D) {
-      if (rng() < 0.8) add(true, d0 + 6 + rng() * (this.L - 12), (rng() * 2 - 1) * 5, 0);
-      if (rng() < 0.6) add(false, d0 + 6 + rng() * (this.L - 12), (rng() * 2 - 1) * 5, rng() < 0.6 ? 0.8 + rng() * 2.5 : 7 + rng() * 8);
+      if (rng() < GROUND_CHANCE) add(true, d0 + 6 + rng() * (this.L - 12), (rng() * 2 - 1) * 5, 0);
+      if (rng() < AIR_CHANCE) add(false, d0 + 6 + rng() * (this.L - 12), (rng() * 2 - 1) * 5, rng() < 0.6 ? 0.8 + rng() * 2.5 : 7 + rng() * 8);
     }
     this.chunks.set(k, list);
   }
