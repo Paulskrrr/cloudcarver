@@ -568,6 +568,16 @@ export class Heightfield {
       h += b[P_SPINE] * 7 * wallMask * n * n;
     }
 
+    // Upper walls: craggy ribs and bumps (seen close up from the wingsuit). Fades in
+    // above the floor's edge, so the riding area and the lower wall stay as they were.
+    // Stretched down the fall line like everything off the floor: no closed pits.
+    const crag = smoothstep(FLOOR + 6, FLOOR + 34, a);
+    if (crag > 0) {
+      const cv = valueNoise(this.seed + 61, x / 24, d / 52);
+      const rib = 1.05 - Math.sqrt(cv * cv + 0.02); // ridged ribs, rounded crests
+      h += crag * (3.2 * rib * rib + 0.9 * valueNoise(this.seed + 63, x / 9.5, d / 17));
+    }
+
     // Far walls: big rolling peaks near the mesh edge so the horizon has a skyline.
     const far = smoothstep(60, 108, auv);
     if (far > 0) h += far * (12 + 13 * valueNoise(this.seed + 77, x / 60, d / 95));
@@ -582,7 +592,11 @@ export class Heightfield {
       const md = valueNoise(this.seed + 203, x / 85, d / 500); // smaller hills
       const rv = valueNoise(this.seed + 205, x / 140, d / 700);
       const rn = 1.05 - Math.sqrt(rv * rv + 0.01); // ridged: sharp crests, round gullies
-      h += outer * (36 * sw + 14 * md + 22 * rn * rn - 4);
+      // Mid-scale ridges and small knolls so the hills read as landforms, not blobs.
+      const mv = valueNoise(this.seed + 207, x / 48, d / 210);
+      const mr = 1.05 - Math.sqrt(mv * mv + 0.015);
+      const kn = valueNoise(this.seed + 209, x / 17, d / 70);
+      h += outer * (36 * sw + 14 * md + 22 * rn * rn + 7 * mr * mr + 1.8 * kn - 4);
     }
 
     h += this.features(ut, d);

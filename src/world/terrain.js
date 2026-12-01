@@ -29,6 +29,7 @@ const COL = {
 const SCREE = COL.shade.clone().lerp(COL.slate, 0.45);
 
 const OUTER_SAMPLES = 256; // resolution of the outer-column placement
+const OUTER_GROW = 0.12; // outer column spacing growth per m from the focus (0.22 left 40 m+ facets in view)
 const FOLLOW_FROM = 150; // m past the rim before the outer columns start following the rider
 const FOLLOW_STEP = 200; // m the rider must move from the focus before it re-centres
 const SKIRT = 12; // m the seam skirts hang below a chunk's front and back edges
@@ -60,11 +61,13 @@ export class Terrain {
     this.gen = 0; // bumped on every layout change; chunks remember the gen they were built with
     this.fogFar = quality.fogFar;
 
-    // Valley columns: dense in the middle (corridor + kickers), sparse on the walls.
+    // Valley columns: dense in the middle (corridor + kickers), sparser up the walls.
+    // Not too sparse: the wingsuit puts the walls right in front of the camera, so the
+    // rim spacing is only ~4.7x the centre spacing (it was 7.6x).
     this.inner = new Float32Array(this.nx + 1);
     for (let i = 0; i <= this.nx; i++) {
       const s = (i / this.nx) * 2 - 1;
-      this.inner[i] = (this.W / 2) * (0.35 * s + 0.65 * s * s * s);
+      this.inner[i] = (this.W / 2) * (0.45 * s + 0.55 * s * s * s);
     }
     this.rimSpacing = this.inner[this.nx] - this.inner[this.nx - 1];
     // Column x positions (from the valley centre) incl. a border column each side.
@@ -151,8 +154,8 @@ export class Terrain {
   /**
    * Place the outer columns. Per side: ext = how far past the rim they reach, foc = the
    * rider's distance past the rim to bunch columns around (-1: none, bunch at the rim).
-   * Column density ~ 1 / (s0 + 0.22 * distance from the focus), normalised to exactly M
-   * columns, so spacing starts near the valley's rim spacing and grows with distance.
+   * Column density ~ 1 / (s0 + OUTER_GROW * distance from the focus), normalised to exactly
+   * M columns, so spacing starts near the valley's rim spacing and grows with distance.
    */
   setLayout(extL, focL, extR, focR) {
     const L = this.layout;
@@ -181,7 +184,7 @@ export class Terrain {
     for (let k = 1; k <= OUTER_SAMPLES; k++) {
       const e = (ext * (k - 0.5)) / OUTER_SAMPLES;
       const dist = foc < 0 ? e : far ? Math.abs(e - foc) : Math.min(e, Math.abs(e - foc));
-      acc += ext / OUTER_SAMPLES / (s0 + 0.22 * dist);
+      acc += ext / OUTER_SAMPLES / (s0 + OUTER_GROW * dist);
       cdf[k] = acc;
     }
     let k = 1;
