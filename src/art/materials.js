@@ -31,11 +31,10 @@ export function createMaterials() {
     terrain: addRim(std({ vertexColors: true, roughness: FINISH.matte }), PALETTE.skyHorizon, FINISH.rimStrength),
     tree: std({ vertexColors: true, roughness: FINISH.matteFoliage }),
     rock: std({ color: 0xffffff, roughness: FINISH.matteRock, flatShading: true }),
-    jacket: std({ color: PALETTE.coral, roughness: FINISH.matteFoliage }),
-    pants: std({ color: PALETTE.rockBoulder, roughness: FINISH.matteRock }),
-    helmet: std({ color: PALETTE.snowLit, roughness: FINISH.matte }),
+    // The whole rider (suit, trim, boots, board deck) in one matte vertex-coloured material;
+    // only the visor and board base are glossy.
+    rider: std({ vertexColors: true, roughness: FINISH.matteFoliage }),
     visor: std({ color: PALETTE.visor, roughness: FINISH.glossy, metalness: 0.3 }),
-    board: std({ color: PALETTE.mustard, roughness: FINISH.semiMatte }),
     boardBase: std({ color: PALETTE.boardBase, roughness: FINISH.glossy, metalness: 0.2 }),
     trim: std({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: FINISH.emissive, roughness: FINISH.semiMatte }),
     // Tiny spheres are mostly seen from their shaded side; a little self-light keeps them reading as snow.

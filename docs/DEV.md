@@ -76,8 +76,8 @@ terrain (§2), 3-stop sky dome and `FogExp2` in the horizon colour (§3), the li
 rig with the spec's colours and intensities and a texel-snapped follow shadow (§3),
 terrain colour from `normal.y` with terracotta / slate-violet rock below 0.65 (§4),
 pines with rounded snow-cap "frosting", flat-shaded boulders (§4), coral kicker
-ramps with emissive cyan lip strips (§4), a toy-like capsule rider with glossy goggles
-and board base (§4), carve ribbon from the active edge, instanced icosahedron snow
+ramps with emissive cyan lip strips (§4), a toy-like astro-snowboarder rider with a
+glossy visor and board base (§4), carve ribbon from the active edge, instanced icosahedron snow
 puffs that scale to 0, spring camera with carve sway and +8° speed FOV (§5).
 
 Deviations, on purpose:
@@ -87,8 +87,12 @@ Deviations, on purpose:
   1024 shadow map in a ±16 m frustum, terrain doesn't cast shadows, fewer props and
   particles. Desktop follows the spec (AA, 2048 shadows).
 - **Sun direction** isn't specified beyond "low across the slope": ~34° from the right.
-- **Not in the spec palette:** trunk brown, board-base slate and visor navy (in
-  `palette.js`, marked). Wind streaks were in the original brief, so they stay, toned down.
+- **Not in the spec palette:** trunk brown, board-base slate, visor navy and the rider
+  colours (`rider*`: cool suit white, orange accent and board, dark slate) in
+  `palette.js`, marked.
+- **Rider look:** the spec asks for a puffy jacket and goggles; the rider is an
+  astronaut/snowboarder mix instead (white suit, orange trim, dome helmet with visor,
+  life-support pack with hoses, orange board). Wind streaks were in the original brief, so they stay, toned down.
 - **Snow puffs** have a little cream emissive (0.35): small matte spheres are mostly
   seen from their shaded side and otherwise read as grey gravel.
 - Not yet built from the spec: rails, gates, mustard markers, ice patches (glossy),
@@ -126,6 +130,32 @@ orientation lock on first tap, horizontal FOV cap for wide screens. Checked in a
 emulated 375x812 portrait phone (prompt shown, ride paused, tap dropped) and an
 844x390 landscape phone (hFOV 92°, title fits, 41 draw calls, ~104k triangles).
 Not verifiable in the emulator: the Android fullscreen/lock path and iOS behaviour.
+
+### Session 1e (2026-12-01): astro-snowboarder rider
+`src/art/rider.js` rebuilt: white suit with orange panels, cuffs, belt and knee pads, a
+dome helmet with an orange crest stripe, side lamps and a trimmed glossy visor, a
+life-support pack with an orange lid and two hoses, moon boots on dark highbacks,
+an orange twin-tip with a white stripe (same capsule, so the length and contact point
+are unchanged).
+- **One SkinnedMesh, rigid skin.** Every primitive is baked into rider space, painted
+  with a vertex colour and bound 100% to one of 13 bones (board/boots, shin + thigh
+  per leg, pelvis, spine, head, upper arm + forearm per side, hoses). Three geometry
+  groups map to three shared materials: `mats.rider` (matte, `vertexColors`), `visor`
+  and `boardBase`, which are the only glossy ones. So the rider draws in **3 calls (+3
+  shadow)** instead of 13 (+13). ~5.1k triangles (matte 4.8k, visor 154, base 144).
+  The old `jacket`, `pants`, `helmet` and `board` materials are gone.
+- **Animation:** the existing hooks are unchanged (carve lean on the root, air tuck,
+  landing compression scaled by impact, align to the ground normal). New: the crouch drops the
+  hips and a 2-bone IK bends the knees, so the boots stay on the board (the old
+  version scaled the whole body down into the deck). The spine bends forward with
+  the crouch and twists slightly with steering, the head counters the bend and looks
+  down the fall line, the arms swing against the lean and spread in the air, the
+  leading arm rides higher, and the hoses sway gently and lag lean changes.
+- `RoundedBoxGeometry` (1 segment) is non-indexed in r187, so all pieces are flattened
+  to non-indexed before merging. `frustumCulled = false`: skinned bounds go stale and
+  the rider is always on screen.
+- Checked in the browser: title, chase camera, heelside and toeside carves, ollie, and
+  close orbit views. Scene total 23-27 draw calls on desktop. `npm run build` passes.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to

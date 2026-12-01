@@ -27,7 +27,15 @@ export const PALETTE = {
   // Not in the spec palette: chosen to sit inside it
   trunk: 0x8a6a5c, // muted warm brown (tree trunks)
   boardBase: 0x3e3a5c, // dark slate, glossy snowboard base
-  visor: 0x2f3a5e, // goggle lens, glossy
+  visor: 0x2f3a5e, // helmet visor, glossy
+
+  // Rider colours (astro-snowboarder suit). Not in the spec palette: a cool white that
+  // separates from the cream snow, and a warm orange between the coral and mustard.
+  riderSuit: 0xeceef5, // suit, helmet shell, pack, gloves
+  riderSuitShade: 0xb9bfd6, // small seams / pack ribs
+  riderAccent: 0xf47a32, // orange panels, cuffs, stripes, helmet trim
+  riderBoard: 0xf0702a, // orange snowboard deck
+  riderDark: 0x4a4766, // soles, highbacks, hoses, chest readout
 };
 
 export const LIGHT = {
