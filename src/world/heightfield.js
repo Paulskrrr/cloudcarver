@@ -59,7 +59,7 @@ export class Heightfield {
     const ac = 75 * Math.tanh(a / 75);
     const t = ac - 28;
     const wall = t > 0 ? (t * t) / (t + 8) : 0;
-    return 0.0045 * ac * ac + 0.4 * wall;
+    return 0.0045 * ac * ac + 0.55 * wall; // upper walls get steep enough for rock bands
   }
 
   height(x, z) {
@@ -100,9 +100,9 @@ export class Heightfield {
       this.kLen[i] = len;
       this.kD0[i] = k * KC + 30 + hash3(s, k, 12) * (KC - 30 - len - LANE - 4);
       this.kU[i] = (hash3(s, k, 13) - 0.5) * 2 * WORLD.kickerSpread;
-      // Lip angle relative to the slope: ~7..18 deg. A top-speed hit on the biggest
-      // lip lands just under PHYS.crashImpact; steeper lips would be unlandable.
-      // (Landing impact ~= sqrt((v sin lipAngle)^2 + 2 g H): see scripts/sim.mjs.)
+      // Lip angle relative to the slope: ~7..18 deg. Keeps airs floaty (< 2 s) and
+      // landings soft even at top speed: impact ~= sqrt((v sin lipAngle)^2 + 2 g H),
+      // which drives the landing compression (see scripts/sim.mjs).
       const lipSlope = 0.12 + hash3(s, k, 15) * 0.2;
       this.kH[i] = (lipSlope * len) / 2;
       this.kHW[i] = 3.5 + hash3(s, k, 16) * 2.5;
@@ -175,6 +175,17 @@ export class Heightfield {
     const u = x - this.centerX(d);
     if (Math.abs(u - this.kU[i]) < this.kHW[i] + margin) return true; // the run-in, kicker and landing line
     return false;
+  }
+
+  /** Lip of the kicker in cell k (for the cyan edge trim), or null. */
+  kickerLip(k, out) {
+    const i = this._kicker(k);
+    if (!this.kOn[i]) return null;
+    const d = this.kD0[i] + this.kLen[i];
+    out.x = this.centerX(d) + this.kU[i];
+    out.z = -d;
+    out.halfWidth = this.kHW[i] - 1.2;
+    return out;
   }
 
   /** Next kicker ahead of d (for the autopilot in scripts/sim.mjs and future UI hints). */

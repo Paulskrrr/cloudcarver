@@ -25,12 +25,10 @@ export const PHYS = {
   airTurnRate: 0.6,
   airDrag: 0.0009,
   landingRetention: 0.97,
-  crashImpact: 11, // m/s along the slope normal; harder than this = crash
   microAir: 0.22, // s; shorter airs are treated as bumps (no landing fx, trail continues)
 
-  // Crash
-  crashFriction: 8,
-  crashDuration: 1.4,
+  // Props never end a run: touching one slides you around it, keeping this much speed.
+  deflectKeep: 0.96,
 
   riderRadius: 0.4,
 };
@@ -54,7 +52,11 @@ export const CAMERA = {
   minHFov: 60, // portrait: widen the vertical FOV until at least this much is visible horizontally
   maxFov: 100,
   portraitLift: 1.6, // extra camera height on a tall portrait screen (sees more slope, less sky)
-  fovBoost: 16, // added at top speed (speed FOV)
+  fovBoost: 8, // §5: +5..8 deg at speed
+  springK: 38, // follow spring stiffness
+  springZeta: 0.85, // slightly under-damped: soft and alive
+  swayDist: 0.8, // m the camera slides to the outside of a carve
+  swayRoll: 0.03, // rad of roll at full carve
   dist: 6.2,
   distBoost: 2.0,
   height: 2.6,

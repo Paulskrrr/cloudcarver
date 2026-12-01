@@ -1,4 +1,5 @@
-// Carve trail: a ribbon in a fixed ring buffer of points. Each new point writes two
+// §5 carve ribbon (#C5D1F5, opacity 0.45) emitted from the board's active edge.
+// A ribbon in a fixed ring buffer of points. Each new point writes two
 // vertices and patches six indices; the oldest quad is overwritten in place.
 // Fades by distance travelled in the shader, so nothing is rewritten as it ages.
 import * as THREE from 'three';
@@ -21,7 +22,8 @@ const frag = /* glsl */ `
   uniform vec3 uColor;
   varying float vFade;
   void main() {
-    gl_FragColor = vec4(uColor, 0.42 * vFade);
+    gl_FragColor = vec4(uColor, 0.45 * vFade);
+    #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
@@ -93,20 +95,24 @@ export class CarveTrail {
     this.travel += moved;
     this._last.copy(p);
 
-    // Width grows while carving (more board edge in the snow).
-    const half = 0.16 + Math.abs(ps.steer) * 0.12;
-    const rx = Math.cos(ps.heading) * half;
-    const rz = Math.sin(ps.heading) * half;
+    // Ribbon hugs the active edge: it shifts to the inside of the turn and widens a
+    // little as the carve deepens.
+    const half = 0.1 + Math.abs(ps.steer) * 0.08;
+    const off = ps.steer * 0.12;
+    const cx = Math.cos(ps.heading);
+    const cz = Math.sin(ps.heading);
+    const ox = p.x + cx * off;
+    const oz = p.z + cz * off;
     const n = ps.normal;
     const lift = 0.06;
     const h = this.head;
     const v = h * 6;
-    this.pos[v] = p.x - rx + n.x * lift;
+    this.pos[v] = ox - cx * half + n.x * lift;
     this.pos[v + 1] = p.y + n.y * lift;
-    this.pos[v + 2] = p.z - rz + n.z * lift;
-    this.pos[v + 3] = p.x + rx + n.x * lift;
+    this.pos[v + 2] = oz - cz * half + n.z * lift;
+    this.pos[v + 3] = ox + cx * half + n.x * lift;
     this.pos[v + 4] = p.y + n.y * lift;
-    this.pos[v + 5] = p.z + rz + n.z * lift;
+    this.pos[v + 5] = oz + cz * half + n.z * lift;
     this.dist[h * 2] = this.dist[h * 2 + 1] = this.travel;
 
     const prev = (h - 1 + this.n) % this.n;

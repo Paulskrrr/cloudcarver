@@ -4,15 +4,17 @@ import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+// Palette from docs/ART_STYLE.md
 const C = {
-  zenith: hex(0x3d6fb6), horizon: hex(0xcfe3f3), snow: hex(0xf4f8fc), shade: hex(0xb9cde4),
-  pine: hex(0x1f4a3c), jacket: hex(0xff5a36), board: hex(0xffd23f), trail: hex(0x9fbbdc),
+  zenith: hex(0x6c9be0), mid: hex(0xc5b9e8), horizon: hex(0xfbd1b7), snow: hex(0xf7f8fc), shade: hex(0x94a3e8),
+  pine: hex(0x4e8c87), jacket: hex(0xee6c5b), board: hex(0xf2b84b), trail: hex(0xc5d1f5),
 };
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 // Scene in unit coords (0..1, y down). Returns [r, g, b].
 function scene(x, y) {
-  let c = mix(C.zenith, C.horizon, Math.min(1, Math.max(0, y / 0.62)));
+  const t = Math.min(1, Math.max(0, y / 0.6));
+  let c = t < 0.55 ? mix(C.zenith, C.mid, t / 0.55) : mix(C.mid, C.horizon, (t - 0.55) / 0.45);
   // distant ridge
   const ridge = 0.5 - 0.08 * Math.sin(x * 7.0) - 0.05 * Math.sin(x * 13 + 1);
   if (y > ridge) c = mix(C.shade, C.snow, 0.35);

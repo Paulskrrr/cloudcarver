@@ -1,7 +1,9 @@
 # Downhill
 
-Endless downhill snowboarding in Three.js. Carve down a procedural gully, hit
-kickers, dodge trees and rocks, and see how far you get.
+A calm, endless downhill snowboard ride in Three.js. Carve down a procedural
+gully, float off kickers, weave between the pines. There is no way to wipe out:
+landings always stick and trees and rocks just nudge you aside. Your best distance
+is saved as you ride.
 
 Installable, offline-capable PWA. No image textures, no post-processing, built for
 a steady 60 fps on mid-range phones.
@@ -12,7 +14,7 @@ a steady 60 fps on mid-range phones.
 | ----------------- | ----------------------- | --------------------------------------------- |
 | Steer / carve     | `A` / `D` or `←` / `→`  | Drag left/right anywhere (relative to touch start) |
 | Ollie             | `Space`                 | Short tap                                     |
-| Start / restart   | `Space`                 | Short tap                                     |
+| Start             | `Space`                 | Short tap                                     |
 
 ## Run
 
@@ -71,13 +73,14 @@ vercel deploy --prod
 
 ## Other scripts
 
-- `npm run sim`: headless physics check. An autopilot rides 12 seeds and reports top
-  speed, air time, landing impacts and crashes. Run it after touching
-  `src/config.js` or kicker shapes in `src/world/heightfield.js`.
+- `npm run sim`: headless physics check. An autopilot rides 12 seeds through the real
+  props and reports top speed, the slowest speed after the start (must never reach
+  0: the run must never stall), air time, landing impacts and prop bumps. Run it
+  after touching `src/config.js` or kicker shapes in `src/world/heightfield.js`.
 - `npm run icons`: regenerates the PWA icons in `public/` (dependency-free PNG encoder).
 
 ## Project layout
 
-See [docs/ART_STYLE.md](docs/ART_STYLE.md) for the art direction and module
-contract, and [docs/DEV.md](docs/DEV.md) for the architecture notes and the plan for
-the next sessions.
+See [docs/ART_STYLE.md](docs/ART_STYLE.md) for the art direction, and
+[docs/DEV.md](docs/DEV.md) for architecture notes, the module contract, deviations
+from the art spec and the plan for the next sessions.

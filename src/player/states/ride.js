@@ -60,7 +60,7 @@ export class RideState {
     }
     p.pos.y = hNew;
     p.vel.set(vx, vyGround, vz);
+    if (p.deflectOffProps()) p.pos.y = hf.height(p.pos.x, p.pos.z);
     hf.normal(p.pos.x, p.pos.z, p.normal);
-    p.checkObstacles();
   }
 }

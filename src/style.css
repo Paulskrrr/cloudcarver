@@ -1,7 +1,8 @@
 :root {
-  --ink: #16233a;
-  --accent: #ff5a36;
-  --glass: rgba(255, 255, 255, 0.72);
+  --ink: #3f3c5e; /* deep slate-violet */
+  --accent: #ee6c5b; /* warm coral */
+  --cyan: #5cc8d7;
+  --glass: rgba(247, 248, 252, 0.7);
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -13,7 +14,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #cfe3f3;
+  background: #fbd1b7;
   overscroll-behavior: none;
   touch-action: none;
   -webkit-user-select: none;
@@ -53,13 +54,20 @@ body {
   align-items: baseline;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.6);
+  text-shadow: 0 1px 10px rgba(247, 248, 252, 0.7);
 }
 
 #hud-dist {
   font-size: 34px;
   font-weight: 800;
   letter-spacing: -0.02em;
+}
+
+#hud-best {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.6;
+  margin-top: 2px;
 }
 
 #hud-speed {
@@ -96,7 +104,8 @@ body {
   backdrop-filter: blur(6px);
   border-radius: 20px;
   padding: 22px 30px 20px;
-  box-shadow: 0 10px 40px rgba(22, 35, 58, 0.18);
+  box-shadow: 0 10px 40px rgba(63, 60, 94, 0.16);
+  border-radius: 28px;
   min-width: 220px;
 }
 
@@ -125,17 +134,11 @@ body {
   margin-top: 4px;
 }
 
-.badge {
-  display: inline-block;
+.tag {
+  font-size: 15px;
+  font-weight: 600;
   margin-top: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: white;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  opacity: 0.7;
 }
 
 .cta {

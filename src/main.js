@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { detectQuality } from './quality.js';
+import { LIGHT } from './art/palette.js';
 import { Input } from './input/input.js';
 import { Game } from './game.js';
 
@@ -15,9 +16,13 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
   stencil: false,
 });
+// §3 renderer settings. PCFSoftShadowMap was removed in three r180+ (it falls back to
+// PCF with a warning); PCFShadowMap is soft-filtered now, blurred via shadow.radius.
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = LIGHT.exposure;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-renderer.toneMapping = THREE.NoToneMapping;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const input = new Input(canvas);
 const game = new Game(quality, input);
@@ -28,7 +33,7 @@ function resize() {
   const h = window.innerHeight;
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(w, h, false);
-  game.resize(w, h, pixelRatio);
+  game.resize(w, h);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
@@ -68,7 +73,11 @@ renderer.setAnimationLoop(() => {
   }
 });
 
-// Don't count time spent in the background as one giant frame.
-document.addEventListener('visibilitychange', () => clock.getDelta());
+// Don't count time spent in the background as one giant frame; save the best on the way out.
+document.addEventListener('visibilitychange', () => {
+  clock.getDelta();
+  if (document.hidden) game.saveProgress();
+});
+window.addEventListener('pagehide', () => game.saveProgress());
 
 if (debug) window.__downhill = { game, renderer, quality };

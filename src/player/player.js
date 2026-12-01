@@ -1,12 +1,14 @@
 // Player = physics body + state machine. States live in ./states and share this
 // object's data. Adding wingsuit / parachute later means adding a state class and
 // a transition into it (e.g. from AirState), nothing else.
+//
+// Cloudcarver is a calm runner: there is no fail state. Landings always succeed and
+// props deflect the rider instead of stopping the run.
 import * as THREE from 'three';
 import { PHYS } from '../config.js';
 import { clamp } from '../core/math.js';
 import { RideState } from './states/ride.js';
 import { AirState } from './states/air.js';
-import { CrashState } from './states/crash.js';
 
 export class Player {
   constructor(heightfield, obstacles) {
@@ -22,17 +24,16 @@ export class Player {
     this.airTime = 0;
     this.stateTime = 0;
     this.startD = 0;
-    this.crashDone = false;
     this.pendingAction = false;
     this.acc = 0;
     this._grad = { x: 0, z: 0 };
+    this._push = { x: 0, z: 0 };
 
-    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, crashed: false };
+    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false };
 
     this.states = {
       ride: new RideState(this),
       air: new AirState(this),
-      crash: new CrashState(this),
     };
     this.state = null;
     this.stateName = '';
@@ -66,7 +67,6 @@ export class Player {
     this.startD = d;
     this.acc = 0;
     this.pendingAction = false;
-    this.crashDone = false;
     this.hf.normal(x, z, this.normal);
     this.setState('ride');
     this.clearEvents();
@@ -83,7 +83,7 @@ export class Player {
 
   clearEvents() {
     const e = this.events;
-    e.launched = e.landed = e.ollie = e.crashed = false;
+    e.launched = e.landed = e.ollie = e.bumped = false;
     e.landImpact = 0;
   }
 
@@ -106,13 +106,38 @@ export class Player {
     this.writeSnapshot();
   }
 
-  /** Called by states after moving. Switches to crash on contact. */
-  checkObstacles() {
-    if (this.obstacles && this.obstacles.collide(this.pos.x, this.pos.y, this.pos.z, PHYS.riderRadius)) {
-      this.setState('crash', { reason: 'obstacle' });
-      return true;
+  /**
+   * Called by states after moving. If the rider overlaps a tree or rock, push them out
+   * and keep only the velocity that slides along it: a glancing nudge, never a stop.
+   */
+  deflectOffProps() {
+    const n = this._push;
+    if (!this.obstacles || !this.obstacles.resolve(this.pos, PHYS.riderRadius, n)) return false;
+    const hs0 = Math.hypot(this.vel.x, this.vel.z);
+    const vn = this.vel.x * n.x + this.vel.z * n.z;
+    if (vn < 0) {
+      // Redirect along the prop's tangent, keeping the speed. A near head-on hit
+      // would leave almost nothing tangential, so pick the side the push points to.
+      let tx = this.vel.x - vn * n.x;
+      let tz = this.vel.z - vn * n.z;
+      let tl = Math.hypot(tx, tz);
+      if (tl < 0.3 * hs0) {
+        const side = n.x >= 0 ? 1 : -1;
+        tx = -n.z * side;
+        tz = n.x * side;
+        if (tz > 0) { tx = -tx; tz = -tz; } // always the downhill-facing tangent
+        tl = 1;
+      }
+      this.vel.x = (tx / tl) * hs0;
+      this.vel.z = (tz / tl) * hs0;
     }
-    return false;
+    const hs = hs0 * PHYS.deflectKeep;
+    this.heading = clamp(Math.atan2(this.vel.x, -this.vel.z), -PHYS.maxHeading, PHYS.maxHeading);
+    this.speed = hs;
+    this.vel.x = Math.sin(this.heading) * hs;
+    this.vel.z = -Math.cos(this.heading) * hs;
+    this.events.bumped = true;
+    return true;
   }
 
   get distance() {

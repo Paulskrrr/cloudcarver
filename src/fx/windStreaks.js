@@ -49,7 +49,7 @@ export class WindStreaks {
       for (let i = 0; i < this.n; i++) this.respawn(i, true);
       this.ready = true;
     }
-    const strength = ps.state === 'crash' ? 0 : smoothstep(0.5, 1.0, ps.speedFrac) * 0.6;
+    const strength = smoothstep(0.55, 1.0, ps.speedFrac) * 0.45; // subtle: a calm game
     this.lines.visible = strength > 0.01;
     if (!this.lines.visible) return;
 

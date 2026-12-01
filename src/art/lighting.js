@@ -1,4 +1,5 @@
-// Hemisphere fill + one shadow-casting sun whose tight shadow frustum follows the rider.
+// §3 lighting rig: pastel hemisphere fill + one low key light whose tight shadow
+// frustum follows the rider. Shadow tint comes from the cool hemisphere sky colour.
 import * as THREE from 'three';
 import { PALETTE, LIGHT } from './palette.js';
 
@@ -23,6 +24,7 @@ export class Lighting {
     sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.04;
+    sun.shadow.radius = quality.shadowRadius; // PCF blur (soft edges)
     scene.add(sun, sun.target);
     this.sun = sun;
 
@@ -38,7 +40,7 @@ export class Lighting {
   update(dt, ps) {
     // Centre slightly ahead of the rider (downhill) so upcoming obstacles have shadows.
     const c = this._c.copy(ps.position);
-    c.z -= this.ext * 0.35;
+    c.z -= this.ext * 0.25;
     // Snap the centre to whole shadow-map texels in light space: stops shadow shimmer.
     const t = this.texel;
     const r = Math.round(c.dot(this.right) / t) * t;

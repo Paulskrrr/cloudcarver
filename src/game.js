@@ -1,11 +1,13 @@
-// Game flow: title -> playing -> crashed -> (new seed) playing ...
-// Owns the world, player and visual modules, and calls update(dt, playerState) on each.
+// Game flow: title -> playing, forever. A calm endless run: no fail state, no restart.
+// The best distance is saved while riding. Owns the world, player and visual modules,
+// and calls update(dt, playerState) on each.
 import * as THREE from 'three';
 import { PALETTE } from './art/palette.js';
 import { createMaterials, disposeMaterials } from './art/materials.js';
 import { Sky } from './art/sky.js';
 import { Lighting } from './art/lighting.js';
 import { Rider } from './art/rider.js';
+import { KickerTrim } from './art/kickerTrim.js';
 import { Heightfield } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
 import { Obstacles } from './world/obstacles.js';
@@ -19,7 +21,7 @@ import { loadBest, saveBest } from './ui/storage.js';
 import { randomSeed } from './core/rng.js';
 import { CAMERA } from './config.js';
 
-const RESTART_DELAY = 0.6; // s before the crash screen accepts input (no accidental restarts)
+const SAVE_EVERY = 2; // s between best-distance saves while riding
 
 export class Game {
   constructor(quality, input) {
@@ -28,7 +30,8 @@ export class Game {
 
     const scene = (this.scene = new THREE.Scene());
     scene.background = new THREE.Color(PALETTE.skyHorizon);
-    scene.fog = new THREE.Fog(PALETTE.skyHorizon, quality.fogNear, quality.fogFar);
+    // §3: exponential fog in the horizon colour. density*far = 2 -> ~98% fogged at fogFar.
+    scene.fog = new THREE.FogExp2(PALETTE.skyHorizon, 2 / quality.fogFar);
     this.camera = new THREE.PerspectiveCamera(CAMERA.fovBase, 1, 0.1, quality.fogFar + 30);
 
     this.mats = createMaterials();
@@ -41,15 +44,15 @@ export class Game {
     this.rider = new Rider(scene, this.mats);
     this.chase = new ChaseCamera(this.camera, this.hf);
     this.trail = new CarveTrail(scene, quality);
-    this.puffs = new SnowPuffs(scene, quality);
+    this.puffs = new SnowPuffs(scene, quality, this.mats);
+    this.trim = new KickerTrim(scene, this.hf, this.mats);
     this.streaks = new WindStreaks(scene, quality, this.camera);
-    this.visuals = [this.lighting, this.rider, this.trail, this.puffs, this.streaks];
+    this.visuals = [this.lighting, this.rider, this.trim, this.trail, this.puffs, this.streaks];
 
     this.hud = new Hud();
     this.best = loadBest();
     this.mode = 'title';
-    this.crashTime = 0;
-    this.viewH = 800;
+    this.saveTimer = 0;
     this.newRun(false);
     this.hud.showTitle(this.best);
   }
@@ -76,44 +79,35 @@ export class Game {
 
     if (this.mode === 'title') {
       if (action) this.start();
-    } else if (this.mode === 'playing') {
+    } else {
       player.update(dt, { steer: input.steer, action });
-      if (player.crashDone) this.onCrash();
-    } else if (this.mode === 'crashed') {
-      player.update(dt, { steer: 0, action: false });
-      this.crashTime += dt;
-      if (action && this.crashTime > RESTART_DELAY) {
-        this.newRun(true);
-        this.start();
-      }
+      this.saveTimer += dt;
+      if (this.saveTimer > SAVE_EVERY) this.saveProgress();
     }
 
     const ps = player.snapshot;
     this.terrain.update(-player.pos.z);
     for (const v of this.visuals) v.update(dt, ps);
     this.chase.update(dt, ps);
-    this.puffs.setViewport(this.viewH, this.camera.fov);
     this.sky.update(this.camera);
-    if (this.mode === 'playing') this.hud.update(ps);
+    if (this.mode === 'playing') this.hud.update(ps, Math.max(this.best, Math.floor(ps.distance)));
   }
 
-  onCrash() {
+  /** Persist the best distance. Called periodically and when the page is hidden. */
+  saveProgress() {
+    this.saveTimer = 0;
+    if (this.mode !== 'playing') return;
     const d = Math.floor(this.player.distance);
-    const isNew = d > this.best;
-    if (isNew) {
+    if (d > this.best) {
       this.best = d;
       saveBest(d);
     }
-    this.mode = 'crashed';
-    this.crashTime = 0;
-    this.hud.showCrash(d, this.best, isNew);
   }
 
-  resize(w, h, pixelRatio) {
+  resize(w, h) {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.chase.setAspect(w / h);
-    this.viewH = h * pixelRatio;
   }
 
   dispose() {

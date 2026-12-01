@@ -1,33 +1,52 @@
-// Single source of colour truth. Mirrors docs/ART_STYLE.md.
+// Single source of colour truth. Values from docs/ART_STYLE.md (§2, §3).
 export const PALETTE = {
-  skyZenith: 0x3d6fb6,
-  skyHorizon: 0xcfe3f3,
-  sunGlow: 0xfff1d6,
-  snowLit: 0xf4f8fc,
-  snowGroomed: 0xffffff,
-  snowShade: 0xb9cde4,
-  kicker: 0xa9c6ea,
-  rock: 0x5d6270,
-  pineDark: 0x1f4a3c,
-  pineLight: 0x2f6b4f,
-  trunk: 0x5a3d2b,
-  snowCap: 0xeef4fa,
-  riderJacket: 0xff5a36,
-  riderPants: 0x2b2f45,
-  board: 0xffd23f,
-  helmet: 0xf4f4f4,
-  goggles: 0x1b1d26,
-  trail: 0x9fbbdc,
-  puff: 0xffffff,
+  // Primary palette
+  snowLit: 0xf7f8fc, // Soft Cream White
+  snowShade: 0x94a3e8, // Calm Periwinkle
+  rockCliff: 0xc86d51, // Warm Terracotta
+  rockBoulder: 0x6d6a8a, // Muted Slate-Violet
+  pineDark: 0x4e8c87, // Deep Teal-Sage
+  pineLight: 0x6ba89e, // Soft Mint-Sage
+  mustard: 0xf2b84b, // Accent: rails & markers
+  coral: 0xee6c5b, // Accent: ramps & trim
+  cyan: 0x5cc8d7, // Accent: boost & emissives
 
-  hemiSky: 0xcfe3ff,
-  hemiGround: 0xe8eef6,
+  // Sky & atmosphere
+  skyZenith: 0x6c9be0, // Calm Cerulean
+  skyMid: 0xc5b9e8, // Soft Lilac
+  skyHorizon: 0xfbd1b7, // Warm Apricot / Peach (also the fog colour)
+
+  // Lights
+  hemiSky: 0xb8d0f5,
+  hemiGround: 0xf5e6dc,
   sun: 0xfff3e0,
+
+  // FX
+  trail: 0xc5d1f5,
+
+  // Not in the spec palette: chosen to sit inside it
+  trunk: 0x8a6a5c, // muted warm brown (tree trunks)
+  boardBase: 0x3e3a5c, // dark slate, glossy snowboard base
+  visor: 0x2f3a5e, // goggle lens, glossy
 };
 
 export const LIGHT = {
-  hemiIntensity: 0.95,
-  sunIntensity: 1.55,
-  // Direction the sunlight comes FROM (normalised in lighting.js): behind-right and high.
-  sunDir: [0.45, 0.8, 0.4],
+  hemiIntensity: 0.9,
+  sunIntensity: 1.4,
+  // Direction the sunlight comes FROM (normalised in lighting.js). Low (~34 deg) from
+  // the right, straight across the slope: it sculpts the undulations, shadows fall
+  // sideways, and the rider stays half-lit as seen from the chase camera.
+  sunDir: [0.8, 0.55, -0.1],
+  exposure: 1.05,
+};
+
+/** Material finishes (§2). */
+export const FINISH = {
+  matte: 0.82, // snow
+  matteRock: 0.88,
+  matteFoliage: 0.8,
+  semiMatte: 0.45, // accents
+  glossy: 0.15, // goggle visor, board base, ice
+  emissive: 1.2,
+  rimStrength: 0.22, // Fresnel sheen on snow
 };

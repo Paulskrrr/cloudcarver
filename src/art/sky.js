@@ -1,5 +1,7 @@
-// Gradient sky dome that follows the camera. Horizon colour == fog colour, so
-// fogged terrain melts into the sky without a seam.
+// Sky dome (§3): back-side sphere with a 3-stop vertical gradient
+// horizon #FBD1B7 -> mid #C5B9E8 -> zenith #6C9BE0, plus a warm sun glow.
+// No tone mapping here: three.js mixes fog in after tone mapping, so the horizon must
+// output the raw fog colour for distant terrain to dissolve into the sky seamlessly.
 import * as THREE from 'three';
 import { PALETTE, LIGHT } from './palette.js';
 
@@ -14,6 +16,7 @@ const vert = /* glsl */ `
 
 const frag = /* glsl */ `
   uniform vec3 uZenith;
+  uniform vec3 uMid;
   uniform vec3 uHorizon;
   uniform vec3 uSun;
   uniform vec3 uSunDir;
@@ -21,9 +24,10 @@ const frag = /* glsl */ `
   void main() {
     vec3 d = normalize(vDir);
     float h = max(d.y, 0.0);
-    vec3 col = mix(uHorizon, uZenith, pow(h, 0.55));
+    vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.22, h));
+    col = mix(col, uZenith, smoothstep(0.22, 0.75, h));
     float s = max(dot(d, uSunDir), 0.0);
-    col += uSun * (pow(s, 600.0) * 1.5 + pow(s, 12.0) * 0.18);
+    col += uSun * (pow(s, 900.0) * 0.9 + pow(s, 16.0) * 0.16);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -31,16 +35,16 @@ const frag = /* glsl */ `
 
 export class Sky {
   constructor(scene, radius) {
-    const sunDir = new THREE.Vector3(...LIGHT.sunDir).normalize();
     this.geometry = new THREE.SphereGeometry(radius, 24, 12);
     this.material = new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
       uniforms: {
         uZenith: { value: new THREE.Color(PALETTE.skyZenith) },
+        uMid: { value: new THREE.Color(PALETTE.skyMid) },
         uHorizon: { value: new THREE.Color(PALETTE.skyHorizon) },
-        uSun: { value: new THREE.Color(PALETTE.sunGlow) },
-        uSunDir: { value: sunDir },
+        uSun: { value: new THREE.Color(PALETTE.sun) },
+        uSunDir: { value: new THREE.Vector3(...LIGHT.sunDir).normalize() },
       },
       side: THREE.BackSide,
       depthWrite: false,

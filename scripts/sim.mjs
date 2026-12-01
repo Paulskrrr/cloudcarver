@@ -1,54 +1,59 @@
-// Headless physics check: an autopilot rides N seeds and reports top speed, airs,
-// landing impacts and crashes. Run: npm run sim  (optional: node scripts/sim.mjs 20 3000)
+// Headless physics check. An autopilot rides N seeds through the real props and
+// reports top speed, air time, landing impacts, prop bumps and the slowest speed
+// after the start (a calm runner must never stall or stop).
+// Run: npm run sim  (optional: node scripts/sim.mjs 20 3000)
+import * as THREE from 'three';
 import { Heightfield } from '../src/world/heightfield.js';
+import { Obstacles } from '../src/world/obstacles.js';
 import { Player } from '../src/player/player.js';
-import { PHYS } from '../src/config.js';
+import { WORLD } from '../src/config.js';
 import { clamp } from '../src/core/math.js';
 
 const seeds = Number(process.argv[2] || 12);
 const meters = Number(process.argv[3] || 2500);
+const quality = { chunksBehind: 1, chunksAhead: 5, treesPerChunk: 26, rocksPerChunk: 9 };
+const mat = new THREE.MeshBasicMaterial();
+const mats = { tree: mat, rock: mat };
 
-let crashes = 0, airs = 0, maxImpact = 0, maxSpeed = 0, maxAir = 0, ollieAirs = 0;
+let airs = 0, bumps = 0, touching = false, maxImpact = 0, maxSpeed = 0, maxAir = 0, minSpeed = Infinity;
 const impacts = [];
 for (let seed = 1; seed <= seeds; seed++) {
   const hf = new Heightfield(seed * 7919);
-  const p = new Player(hf, null); // no obstacles: we test terrain physics only
+  const obstacles = new Obstacles(new THREE.Scene(), hf, quality, mats);
+  const p = new Player(hf, obstacles);
   p.reset(0);
+  const slots = obstacles.slots;
   const nk = {};
   let t = 0;
-  while (p.distance < meters && t < 600) {
+  while (p.distance < meters && t < 900) {
     const d = -p.pos.z;
+    // Keep props populated around the rider, like Terrain does.
+    const k0 = Math.floor(d / WORLD.chunkLength) - 1;
+    for (let k = k0; k < k0 + slots; k++) {
+      const s = ((k % slots) + slots) % slots;
+      if (obstacles.slotK[s] !== k) obstacles.populate(s, k);
+    }
     const k = hf.nextKicker(d, nk);
     const targetX = k && k.d0 - d < 120 ? k.x : hf.centerX(d + 20);
-    const want = Math.atan2(targetX - p.pos.x, 20);
-    const steer = clamp((want - p.heading) * 3, -1, 1);
+    const steer = clamp((Math.atan2(targetX - p.pos.x, 20) - p.heading) * 3, -1, 1);
     p.update(1 / 60, { steer, action: false });
     t += 1 / 60;
     maxSpeed = Math.max(maxSpeed, p.snapshot.speed);
+    if (t > 5) minSpeed = Math.min(minSpeed, p.snapshot.speed);
+    if (p.events.bumped && !touching) bumps++;
+    touching = p.events.bumped;
     if (p.events.landed) {
       airs++;
       impacts.push(p.events.landImpact);
       maxImpact = Math.max(maxImpact, p.events.landImpact);
     }
     if (p.stateName === 'air') maxAir = Math.max(maxAir, p.airTime);
-    if (p.events.crashed) {
-      crashes++;
-      console.log(`seed ${seed}: crash at ${p.distance.toFixed(0)} m (${p.states.crash.reason}) speed ${(p.snapshot.speed * 3.6).toFixed(0)} km/h`);
-      break;
-    }
   }
-  // Ollie sanity: flat-ish ground ollie should give ~0.5-0.7 s air
-  const hf2 = new Heightfield(seed);
-  const q = new Player(hf2, null);
-  q.reset(0);
-  for (let i = 0; i < 60; i++) q.update(1 / 60, { steer: 0, action: false });
-  q.update(1 / 60, { steer: 0, action: true });
-  let air = 0;
-  while (q.stateName === 'air' && air < 5) { q.update(1 / 60, { steer: 0, action: false }); air += 1 / 60; }
-  ollieAirs += air;
+  if (p.distance < meters) console.log(`seed ${seed}: only reached ${p.distance.toFixed(0)} m in ${t.toFixed(0)} s`);
+  obstacles.dispose();
 }
 impacts.sort((a, b) => a - b);
 const med = impacts.length ? impacts[impacts.length >> 1] : 0;
-console.log(`top speed ${(maxSpeed * 3.6).toFixed(0)} km/h | airs ${airs} | longest air ${maxAir.toFixed(2)} s`);
-console.log(`landing impact median ${med.toFixed(1)} max ${maxImpact.toFixed(1)} m/s (crash > ${PHYS.crashImpact})`);
-console.log(`ollie air avg ${(ollieAirs / seeds).toFixed(2)} s | crashes ${crashes}/${seeds}`);
+console.log(`top speed ${(maxSpeed * 3.6).toFixed(0)} km/h | slowest after start ${(minSpeed * 3.6).toFixed(0)} km/h`);
+console.log(`airs ${airs} | longest ${maxAir.toFixed(2)} s | landing impact median ${med.toFixed(1)} max ${maxImpact.toFixed(1)} m/s`);
+console.log(`prop bumps ${bumps} (autopilot steers for kickers, not around props)`);

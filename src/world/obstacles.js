@@ -1,6 +1,7 @@
 // Trees and rocks: two InstancedMeshes, with a fixed block of instance slots per
 // terrain chunk slot. When the terrain recycles a chunk, its block is rewritten.
 // Collision is circle vs circle in the xz plane, skipped when the rider is above the prop.
+// It is soft: overlapping riders are pushed out (see Player.deflectOffProps), never stopped.
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import { PALETTE } from '../art/palette.js';
@@ -47,7 +48,8 @@ export class Obstacles {
     this._e = new THREE.Euler();
     this._c = new THREE.Color();
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
-    this._rockBase = new THREE.Color(PALETTE.rock);
+    this._rockBase = new THREE.Color(PALETTE.rockBoulder);
+    this._n = new THREE.Vector3();
   }
 
   populate(slot, k) {
@@ -56,8 +58,8 @@ export class Obstacles {
     const col = this.colliders[slot];
     let n = 0;
     const d0 = k * this.L;
-    // Difficulty ramps up with distance: more props inside the corridor.
-    const pCorr = lerp(0.1, 0.28, smoothstep(0, 3000, d0));
+    // A few more props drift into the corridor with distance: something to weave around.
+    const pCorr = lerp(0.06, 0.16, smoothstep(0, 3000, d0));
 
     for (let i = 0; i < this.treesPer; i++) {
       const id = slot * this.treesPer + i;
@@ -69,8 +71,9 @@ export class Obstacles {
       const z = -d;
       const s = 0.75 + rng() * 0.8;
       const yaw = rng() * Math.PI * 2;
-      const shade = 0.85 + rng() * 0.3;
-      if (hf.isKeepClear(x, d) || (Math.abs(u) < 12 && d < WORLD.safeStart)) {
+      const shade = 0.9 + rng() * 0.2;
+      const cliff = hf.normal(x, z, this._n).y < 0.74; // no pines on rock bands
+      if (cliff || hf.isKeepClear(x, d) || (Math.abs(u) < 12 && d < WORLD.safeStart)) {
         this.trees.setMatrixAt(id, this._zero);
         continue;
       }
@@ -98,7 +101,7 @@ export class Obstacles {
       const sy = sx * (0.5 + rng() * 0.4);
       const sz = sx * (0.7 + rng() * 0.5);
       const yaw = rng() * Math.PI * 2;
-      const tone = 0.8 + rng() * 0.4;
+      const tone = 0.88 + rng() * 0.24;
       if (hf.isKeepClear(x, d) || (Math.abs(u) < 14 && d < WORLD.safeStart)) {
         this.rocks.setMatrixAt(id, this._zero);
         continue;
@@ -124,9 +127,15 @@ export class Obstacles {
     this.rocks.instanceColor.needsUpdate = true;
   }
 
-  /** Returns true if a rider at (x, y, z) with radius r touches a prop. */
-  collide(x, y, z, r) {
-    const k0 = Math.floor(-z / this.L);
+  /**
+   * Pushes `pos` (Vector3) out of every prop it overlaps. Writes the summed push
+   * direction (unit, xz) into `out` and returns true if anything was touched.
+   */
+  resolve(pos, r, out) {
+    const k0 = Math.floor(-pos.z / this.L);
+    let hit = false;
+    out.x = 0;
+    out.z = 0;
     for (let s = 0; s < this.slots; s++) {
       const dk = this.slotK[s] - k0;
       if (dk < -1 || dk > 1) continue;
@@ -134,13 +143,27 @@ export class Obstacles {
       const n = this.colliderCount[s];
       for (let i = 0; i < n; i++) {
         const o = i * STRIDE;
-        const dx = x - col[o];
-        const dz = z - col[o + 1];
+        const dx = pos.x - col[o];
+        const dz = pos.z - col[o + 1];
         const rr = r + col[o + 2];
-        if (dx * dx + dz * dz < rr * rr && y < col[o + 3]) return true;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr || pos.y >= col[o + 3]) continue;
+        const d = Math.sqrt(d2) || 1e-4;
+        const nx = dx / d;
+        const nz = dz / d;
+        pos.x += nx * (rr - d);
+        pos.z += nz * (rr - d);
+        out.x += nx;
+        out.z += nz;
+        hit = true;
       }
     }
-    return false;
+    if (hit) {
+      const l = Math.hypot(out.x, out.z) || 1;
+      out.x /= l;
+      out.z /= l;
+    }
+    return hit;
   }
 
   dispose() {

@@ -6,15 +6,15 @@ import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import { PALETTE } from '../art/palette.js';
 import { clamp, smoothstep } from '../core/math.js';
-import { hash3 } from '../core/rng.js';
+import { valueNoise } from '../core/rng.js';
 
 const C = (hex) => new THREE.Color(hex);
 const COL = {
   lit: C(PALETTE.snowLit),
-  groomed: C(PALETTE.snowGroomed),
   shade: C(PALETTE.snowShade),
-  kicker: C(PALETTE.kicker),
-  rock: C(PALETTE.rock),
+  cliff: C(PALETTE.rockCliff),
+  slate: C(PALETTE.rockBoulder),
+  ramp: C(PALETTE.coral),
 };
 
 export class Terrain {
@@ -78,6 +78,7 @@ export class Terrain {
       this.chunks.push({ mesh, geo, k: null, slot: s });
     }
     this._col = new THREE.Color();
+    this._rock = new THREE.Color();
     this.lastBuildMs = 0;
   }
 
@@ -133,7 +134,6 @@ export class Terrain {
     for (let j = 0; j <= nz; j++) {
       const d = d0 + j * dz;
       const z = -d;
-      const cx = hf.centerX(d);
       for (let i = 0; i < vx; i++) {
         const g = (j + 1) * gw + (i + 1);
         const x = xs[i + 1];
@@ -147,16 +147,18 @@ export class Terrain {
         pos[v] = x; pos[v + 1] = h; pos[v + 2] = z;
         nor[v] = nxv; nor[v + 1] = nyv; nor[v + 2] = nzv;
 
-        // Slope colouring: lit -> shade with steepness, rock on cliffs, groomed lane, kickers.
-        const steep = Math.hypot(gx, gz);
-        const u = Math.abs(x - cx);
+        // §4 colour from the world-space normal Y: cream snow on gentle ground,
+        // periwinkle in steeper hollows, terracotta / slate-violet rock where normal.y < 0.65.
+        // Kicker ramps blend to coral toward the lip (§4 park features).
         c.copy(COL.lit);
-        c.lerp(COL.groomed, 0.6 * (1 - smoothstep(10, 22, u)));
-        c.lerp(COL.shade, smoothstep(0.45, 1.0, steep));
-        c.lerp(COL.rock, smoothstep(1.05, 1.5, steep) * 0.85);
-        c.lerp(COL.kicker, clamp(K[g] * 3, 0, 1));
-        const speck = 0.97 + 0.03 * hash3(17, i * 7 + k * 131, j);
-        col[v] = c.r * speck; col[v + 1] = c.g * speck; col[v + 2] = c.b * speck;
+        c.lerp(COL.shade, smoothstep(0.96, 0.74, nyv) * 0.75);
+        const rock = smoothstep(0.72, 0.62, nyv);
+        if (rock > 0) {
+          const mixRock = smoothstep(-0.3, 0.3, valueNoise(this.hf.seed + 9, x / 45, d / 45));
+          c.lerp(this._rock.copy(COL.cliff).lerp(COL.slate, mixRock), rock);
+        }
+        c.lerp(COL.ramp, clamp(K[g] * 1.6, 0, 1));
+        col[v] = c.r; col[v + 1] = c.g; col[v + 2] = c.b;
         v += 3;
       }
     }

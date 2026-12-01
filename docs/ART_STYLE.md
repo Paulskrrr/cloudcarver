@@ -1,106 +1,70 @@
-# Downhill — Art Style (stand-in)
+# Art Style & Visual Architecture Specification
 
-> **Note:** this file is a stand-in. The original ART_STYLE.md was not included in
-> the first-session brief, so these values were chosen to match its outline
-> (palette, lighting, materials, file structure, update loop). Replace this file
-> with the real doc and reconcile `src/art/palette.js` and `src/art/lighting.js`:
-> every colour and light value in the game comes from those two files.
+## 1. Visual Direction & Core Philosophy
+* **Reference Aesthetic:** Inspired by *Astroneer*—calm, tactile, optimistic, and smoothly sculpted low-poly 3D.
+* **Core Principles:**
+  * **No Photographic Textures:** Rely entirely on smooth PBR shaders, vertex colors, slope/height gradients, and procedural geometry.
+  * **Tactile Matte Surfaces:** Primary world surfaces (snow, terrain, foliage, clothing) should feel like smooth molded clay or soft matte vinyl.
+  * **Clean Silhouettes & High Readability:** Forms must be chunky, gently beveled, and readable at high downhill speeds without high-frequency visual noise.
+  * **Performance Target:** Smooth 60 FPS in WebGL / Three.js using shared materials, geometry instancing, and minimal post-processing.
 
-## Look
+---
 
-Stylized low-poly alpine morning. Clean, readable shapes, flat-shaded props on
-smooth-shaded snow, cold blue shadows against warm sunlight, one saturated
-accent colour (the rider). No image textures: all surface variation comes from
-vertex colours, lighting and geometry.
+## 2. Color Palette & Material System
 
-## Palette (`src/art/palette.js`)
+### Primary Palette
+| Role | Color Name | Hex Code | Material Finish |
+| :--- | :--- | :--- | :--- |
+| **Snow (Lit)** | Soft Cream White | `#F7F8FC` | Matte (`roughness: 0.82`, `metalness: 0.0`) |
+| **Snow (Shaded / Crevices)** | Calm Periwinkle | `#94A3E8` | Matte (`roughness: 0.82`, `metalness: 0.0`) |
+| **Steep Rock / Cliffs** | Warm Terracotta | `#C86D51` | Matte Flat-Shaded (`roughness: 0.88`) |
+| **Secondary Rock / Boulders** | Muted Slate-Violet | `#6D6A8A` | Matte Flat-Shaded (`roughness: 0.88`) |
+| **Alpine Foliage (Dark)** | Deep Teal-Sage | `#4E8C87` | Matte (`roughness: 0.80`) |
+| **Alpine Foliage (Light)** | Soft Mint-Sage | `#6BA89E` | Matte (`roughness: 0.80`) |
+| **Accent / Rails & Markers** | Mustard Yellow | `#F2B84B` | Semi-Matte (`roughness: 0.45`) |
+| **Accent / Ramps & Trim** | Warm Coral | `#EE6C5B` | Semi-Matte (`roughness: 0.45`) |
+| **Accent / Boost & Emissives** | Bright Cyan | `#5CC8D7` | Emissive (`emissiveIntensity: 1.2`) |
 
-| Token          | Hex       | Use                                   |
-| -------------- | --------- | ------------------------------------- |
-| skyZenith      | `#3d6fb6` | top of the sky dome                   |
-| skyHorizon     | `#cfe3f3` | horizon band, fog, clear colour       |
-| sunGlow        | `#fff1d6` | sun disc and halo in the sky dome     |
-| snowLit        | `#f4f8fc` | flat, sunlit snow                     |
-| snowGroomed    | `#ffffff` | groomed corridor lane                 |
-| snowShade      | `#b9cde4` | steep faces, gully walls              |
-| kicker         | `#a9c6ea` | packed, icy snow on kickers (must read from far away) |
-| rock           | `#5d6270` | rocks, exposed cliff bands            |
-| pineDark       | `#1f4a3c` | lower tree tiers                      |
-| pineLight      | `#2f6b4f` | upper tree tiers                      |
-| trunk          | `#5a3d2b` | tree trunks                           |
-| snowCap        | `#eef4fa` | snow on tree tops                     |
-| riderJacket    | `#ff5a36` | accent: the rider is always the most saturated thing on screen |
-| riderPants     | `#2b2f45` | pants, gloves                         |
-| board          | `#ffd23f` | snowboard                             |
-| helmet         | `#f4f4f4` | helmet                                |
-| goggles        | `#1b1d26` | goggle lens                           |
-| trail          | `#9fbbdc` | carve trail                           |
-| puff           | `#ffffff` | snow spray particles, wind streaks    |
+### Sky & Atmosphere Gradient
+* **Sky Zenith (Top):** Calm Cerulean (`#6C9BE0`)
+* **Sky Mid-Tone:** Soft Lilac (`#C5B9E8`)
+* **Sky Horizon & Distance Fog:** Warm Apricot / Peach (`#FBD1B7`)
 
-## Lighting (`src/art/lighting.js`)
+### Material Rules
+* **Shared Palette Materials:** Instantiate a centralized `materials.js` dictionary rather than creating unique materials per mesh.
+* **Contrast via Specular Separation:** Keep 90% of the scene matte (`roughness: 0.80–0.90`). Reserve glossy reflections (`roughness: 0.12–0.20`) exclusively for the rider's goggle visor, snowboard base, and ice patches.
+* **Subtle Fresnel Rim:** Apply a soft, low-intensity Fresnel rim tint to snow and terrain shaders to give rolling hills a velvety, sunlit sheen.
 
-- **Hemisphere light**: sky `#cfe3ff`, ground `#e8eef6` (snow bounce), intensity 0.95.
-  Provides the blue fill so shadowed snow reads cold, not grey.
-- **Sun**: directional, warm `#fff3e0`, intensity 1.55, coming from behind-right of
-  the rider and high, so the rider's shadow falls ahead-left where the camera sees it.
-- **Shadows**: only the sun casts. The shadow camera follows the rider in a tight
-  orthographic frustum and is snapped to shadow-map texels to stop shimmering.
-- **Fog**: linear, colour = skyHorizon, so terrain dissolves into the sky dome.
-- No tone mapping: keeps snow whites white and saves per-fragment work.
+---
 
-## Materials (`src/art/materials.js`)
+## 3. Lighting, Atmosphere & Renderer Settings
+* **Renderer:** `THREE.WebGLRenderer` with `antialias: true`, `outputColorSpace = THREE.SRGBColorSpace`, `toneMapping = THREE.ACESFilmicToneMapping`, `toneMappingExposure = 1.05`, and `PCFSoftShadowMap`.
+* **Sky Dome:** Large back-side `SphereGeometry` rendered with a custom 3-stop vertical gradient shader (`#FBD1B7` → `#C5B9E8` → `#6C9BE0`) with `depthWrite: false`.
+* **Distance Fog:** `THREE.FogExp2(0xFBD1B7, density)` matched to the sky horizon color so distant mountains and tree lines dissolve seamlessly into pastel silhouettes.
+* **Lighting Rig:**
+  * **Fill Light:** `THREE.HemisphereLight(0xB8D0F5, 0xF5E6DC, 0.9)` for soft, pastel global illumination.
+  * **Key Light:** Single `THREE.DirectionalLight(0xFFF3E0, 1.4)` angled low across the slope to sculpt terrain undulations with soft, cool-tinted shadows (`2048x2048` shadow map, frustum tightly fitted around the player camera).
 
-- One shared instance per material, created once at startup.
-- Terrain: `MeshLambertMaterial`, vertex colours, smooth normals (analytic from the heightfield).
-- Props (trees, rocks, rider): `MeshLambertMaterial`, `flatShading: true`.
-- Sky: custom `ShaderMaterial` gradient dome (horizon → zenith + sun glow), no fog.
-- FX: unlit shader / basic materials, transparent, `depthWrite: false`.
+---
 
-Slope colouring on terrain: snowLit on gentle ground → snowShade as steepness
-rises → rock on very steep faces; groomed lane brightens the corridor centre;
-kickers tinted with `kicker`.
+## 4. Environment, Props & Character Modeling Rules
 
-## File structure
+### Terrain & Slopes
+* Flowing, organic rolling hills, natural half-pipe gullies, and smooth rollers with smoothly interpolated vertex normals.
+* Color blending driven by world-space surface normal `Y` (slope angle): gentle slopes render in snow (`#F7F8FC` / `#94A3E8`), transitioning smoothly into exposed terracotta (`#C86D51`) or slate-violet (`#6D6A8A`) rock on steep cliff faces (`normal.y < 0.65`).
 
-```
-src/
-  art/        palette, materials, sky, lighting, rider mesh, prop geometry
-  world/      heightfield (pure math), terrain chunks, obstacles
-  player/     state machine + states (ride, air, crash)
-  camera/     chase camera (includes speed FOV)
-  fx/         carve trail, snow puffs, wind streaks
-  input/      keyboard + touch
-  ui/         DOM HUD, overlays, storage
-```
+### Props (Instanced via `THREE.InstancedMesh`)
+* **Alpine Pines:** Built from 3–4 stacked, softly beveled cones (`#4E8C87` / `#6BA89E`), crowned with rounded, thick snow caps (`#F7F8FC`) that look like smooth frosting.
+* **Boulders & Outcrops:** Chunky low-poly icosahedrons/dodecahedrons with subtle vertex displacement and `flatShading: true` to contrast crisp rock planes against smooth snow.
+* **Park Features (Rails, Kickers, Gates):** Thick, rounded tubular geometry and clean curved ramps in mustard (`#F2B84B`) and coral (`#EE6C5B`) with thin emissive cyan (`#5CC8D7`) edge strips for clear trajectory telegraphing.
 
-## Update loop contract
+### Snowboarder Character
+* Chunky, toy-like silhouette with rounded forms (puffy jacket, rounded helmet, oversized goggles, twin-tip snowboard).
+* Articulated or tilt-driven body lean synced to carving angle, jump tuck, and landing compression.
 
-Every visual module is a class with:
+---
 
-```js
-constructor(scene, ...deps)
-update(dt, playerState)   // called once per rendered frame
-reset()                   // optional: clear state on restart
-dispose()                 // free GPU resources
-```
-
-`playerState` is the read-only snapshot written by `Player` each frame:
-`{ state, position, velocity, normal, heading, steer, speed, speedFrac,
-grounded, airTime, stateTime, distance, events }` where `events` holds one-frame
-flags (`launched`, `landed`, `landImpact`, `ollie`, `crashed`).
-
-Visual modules never write to the player or the physics; they only read the snapshot.
-
-## Build order
-
-1. Scene, sky dome, fog, lighting, terrain material with slope colouring
-2. Rider mesh, trees, rocks
-3. Carve trail, snow puffs
-4. Speed FOV, wind streaks
-
-## Performance rules
-
-- No post-processing passes, no image textures.
-- Shared materials and geometries; instanced props.
-- Fixed-size pools for everything that spawns (particles, trail, streaks, chunks).
-- Dispose anything temporary (e.g. part geometries after merging).
+## 5. Motion VFX & Camera Feel
+* **Carve Ribbon Trail:** Ground-hugging semi-transparent ribbon mesh (`#C5D1F5`, `opacity: 0.45`) emitted from the board's active edge while grounded, fading smoothly behind the rider.
+* **Snow Puff Particles:** Lightweight instanced low-poly spheres (`IcosahedronGeometry`, detail `1`, `#F7F8FC`) spawned on hard carves and landings; animate outward velocity while scaling smoothly down to `0`.
+* **Dynamic Camera:** Smooth spring-damped third-person follow camera with subtle horizontal carve sway and a gentle FOV expansion (`+5°` to `+8°`) proportional to speed.

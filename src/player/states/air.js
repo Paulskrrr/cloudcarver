@@ -1,5 +1,5 @@
-// AIR: ballistic flight. Landing compares the impact speed along the slope normal
-// against PHYS.crashImpact: land on a matching slope and you keep your speed.
+// AIR: ballistic flight. Every landing succeeds: the velocity is projected onto the
+// slope and the impact (speed along the slope normal) only drives landing feedback.
 import * as THREE from 'three';
 import { PHYS } from '../../config.js';
 import { clamp } from '../../core/math.js';
@@ -43,12 +43,7 @@ export class AirState {
       p.pos.y = h;
       hf.normal(p.pos.x, p.pos.z, n);
       const vn = p.vel.dot(n);
-      const impact = -vn;
-      if (impact > PHYS.crashImpact) {
-        p.normal.copy(n);
-        p.setState('crash', { reason: 'landing', impact });
-        return;
-      }
+      const impact = Math.max(0, -vn);
       // Keep the velocity component along the slope.
       p.vel.addScaledVector(n, -vn);
       const keep = p.airTime > PHYS.microAir ? PHYS.landingRetention : 1;
@@ -62,6 +57,6 @@ export class AirState {
       p.setState('ride');
       return;
     }
-    p.checkObstacles();
+    p.deflectOffProps();
   }
 }
