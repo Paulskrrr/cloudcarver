@@ -29,6 +29,7 @@ export const PHYS = {
 
   // Props never end a run: touching one slides you around it, keeping this much speed.
   deflectKeep: 0.96,
+  wallSlope: 0.9, // ground climbing steeper than this along the heading is a wall: glance off
   wedgeTime: 0.2, // s of continuous contact that counts as wedged between props
   ghostTime: 0.35, // s the rider then passes through props
 
@@ -37,26 +38,43 @@ export const PHYS = {
 
 export const WORLD = {
   chunkLength: 64, // m along the fall line
-  chunkWidth: 220, // m across (the mesh follows the corridor centreline)
+  chunkWidth: 220, // m across (the mesh follows the valley centreline)
   slope: 0.3, // cruise gradient (~17 deg); the start and everything behind it use this
-  // Corridor centreline: a long sweep + two shorter meanders scaled per section.
-  meanderLong: 30, // m, wavelength ~2.7 km
-  meander1: 18, // m, wavelength ~1.2 km
-  meander2: 8, // m, wavelength ~520 m
 
-  // The run is a seeded sequence of sections, each `sectionLength` long. Neighbours
-  // blend over the first `sectionBlend` m of a section (slope, width, ground...), so
-  // speed changes feel like flow. slope = gradient, width = gully width factor,
-  // wall = wall height factor, meander = curve factor, weight = how often it appears.
+  // Two centrelines. The VALLEY wanders gently (mesh, walls, far peaks follow it).
+  // The TRACK (the run, kickers, corridor props) zig-zags across the valley floor
+  // between waypoints `trackWaypoint` m apart: up to ~40 deg off the fall line, so you
+  // have to carve to stay on it. Gravity pulls you straight down the fall line.
+  meanderLong: 30, // m, valley sweep, wavelength ~2.7 km
+  meander1: 12, // m, valley wander, wavelength ~1.2 km
+  trackWaypoint: 140, // m between track waypoints (one bend per waypoint)
+  trackAlternate: 0.82, // chance the next bend swings to the other side
+  trackHalfWidth: 10, // m of track floor either side of the track centre
+  trackDepth: 0.5, // m the track is worn into the valley floor (very soft banks: they
+  // must not steer you; trees lining the edges show where it goes)
+
+  // Ledge passages: when the track swings away and comes back across the straight
+  // line, the ground outside the bend becomes a bench that rises above the track.
+  // Miss the turn and you ride straight on across the bench and drop off its edge,
+  // back onto the track where it comes back under you.
+  ledgeChance: 1, // per candidate bend (every third bend)
+  ledgeHeight: [7, 11], // m
+  ledgeMinD: 450,
+
+  // The run is a seeded sequence of sections, each `sectionLength` long. Slope changes
+  // over `slopeBlend` m (short: a flat into a steep is a real roll-over you can float
+  // off); everything else blends over `sectionBlend` m. slope = gradient, width =
+  // valley width factor, wall = wall height factor, swing = max track offset (m).
   sectionLength: 280,
-  sectionBlend: 120,
+  sectionBlend: 100,
+  slopeBlend: 40,
   sections: {
-    cruise: { slope: 0.3, width: 1.0, wall: 1.0, meander: 1.0, weight: 3 },
-    steep: { slope: 0.4, width: 0.85, wall: 1.15, meander: 0.8, weight: 2 },
-    flat: { slope: 0.17, width: 1.15, wall: 0.85, meander: 0.7, weight: 1.5 },
-    bowl: { slope: 0.25, width: 1.75, wall: 0.8, meander: 0.5, weight: 1.2 },
-    gully: { slope: 0.32, width: 0.62, wall: 1.35, meander: 1.6, weight: 1.5 },
-    cliff: { slope: 0.28, width: 1.0, wall: 1.0, meander: 0.4, weight: 1.1 },
+    cruise: { slope: 0.3, width: 1.0, wall: 1.0, swing: 30, weight: 3 },
+    steep: { slope: 0.5, width: 0.85, wall: 1.2, swing: 20, weight: 2 },
+    flat: { slope: 0.15, width: 1.15, wall: 0.85, swing: 34, weight: 1.5 },
+    basin: { slope: 0.24, width: 1.6, wall: 0.8, swing: 42, weight: 1.2 },
+    gorge: { slope: 0.34, width: 0.42, wall: 1.6, swing: 4, weight: 1.3 },
+    cliff: { slope: 0.3, width: 1.0, wall: 1.0, swing: 8, weight: 2 },
   },
   // Ground types, picked per section. noise = lumpiness, ripple = wind ripples (m),
   // mogul = mogul height (m), rock = rock-band terracing on the walls (0..1),
@@ -70,16 +88,21 @@ export const WORLD = {
   // Cliff band: a short rock face, then a landing that follows the flight path of a
   // rider at `cliffDesignSpeed` (so every slower rider meets it at a shallow angle),
   // then a long concave run-out back to the section slope. Heights stay continuous.
-  cliffFace: [7, 10], // m drop of the face (min, max)
+  cliffFace: [9, 14], // m drop of the face (min, max)
   cliffFaceLength: 6, // m along the fall line
   cliffDesignSpeed: 31, // m/s horizontal
-  cliffLanding: 52, // m of parabolic landing after the lip
+  cliffLanding: 60, // m of parabolic landing after the lip
   cliffRunout: 60, // m back to the section slope
   cliffMinD: 700, // no cliffs before this distance
+  // Steps: a sharp roll-over into a short steep pitch, across the valley.
+  stepChance: 0.5, // per non-cliff section
+  stepHeight: [4, 8], // m
+  stepLength: 18, // m
+  stepMinD: 400,
 
   kickerCell: 220, // at most one kicker per cell (ramp + landing + run-out must fit)
   kickerChance: 0.85,
-  kickerSpread: 12, // max lateral offset from corridor centre
+  kickerSpread: 6, // max lateral offset from the track centre
   rollerCell: 260,
   rollerChance: 0.5,
   safeStart: 90, // no corridor obstacles before this distance

@@ -73,65 +73,68 @@ trims are fixed pools; heightfield feature params use a 16-entry direct-mapped c
 
 ## World design (heightfield)
 
-The run is a seeded **section sequence**. Section `k` covers
-`d in [k*280, (k+1)*280)` (`WORLD.sectionLength`) and has a type and a ground:
+Everything is a pure function of the seed, sampled by physics, meshes, props and camera.
+Session 2a's first pass (gentle sections, wide blends) rode like one long straight
+hill. The playtest verdict was "boring: no fall-offs, no real slope changes, no curves
+you have to steer". This version is built around that.
 
-| type   | slope | width | notes |
-|--------|-------|-------|-------|
-| cruise | 0.30  | 1.0   | the default; the first two sections are always cruise/groomed |
-| steep  | 0.40  | 0.85  | runs at top speed; kicker lips are made gentler here |
-| flat   | 0.17  | 1.15  | equilibrium ~70 km/h, never a stall; fewer corridor props |
-| bowl   | 0.25  | 1.75  | open basin, flatter floor, scattered pines |
-| gully  | 0.32  | 0.62  | tight, higher walls, 1.6x meanders, kickers pulled to centre |
-| cliff  | 0.28  | 1.0   | one cliff band (never two in a row, none before 700 m) |
+**Valley vs track.** Two centrelines:
+- The **valley** (`valleyX`) wanders gently: broad, nearly flat floor (half-width
+  48 m x width), walls, spines, far peaks. The terrain mesh rows follow it.
+- The **track** (`centerX`) zig-zags across the valley floor between seeded waypoints
+  140 m apart (`_wpBase`: mostly alternating sides, up to the section's `swing`, 20-42 m).
+  Smoothstep between waypoints gives S-bends up to ~40 deg off the fall line. Gravity
+  (fall-line pull) wants you straight down, so you have to carve to hold the line. The
+  track is a groomed ribbon (clean cream; the snow either side is slightly shaded and
+  wind-rippled), worn in only 0.5 m so its banks don't steer you. Most pines line its
+  edges, so bends read at speed. Kickers sit on the track where it runs near the
+  fall line.
 
-Grounds: **groomed** (smooth, drag x0.93, grip x1.08), **powder** (wind ripples,
-lumpier, drag x1.06, grip x0.95), **moguls** (0.3 m staggered bumps every ~16 m),
-**rocky** (rock-band terraces on the walls). Physics reads them through
-`hf.groundAt(d)` (drag and turn-rate multipliers, kept subtle). Moguls and ripples
-are smoothed out around kickers (`_parkLane`), and rollers skip mogul sections.
+**Ledge passages** (`_ledgePlan`, every third bend). A rider who doesn't carve keeps
+going straight, near the bend's x. For a ledge, the waypoint after next is placed
+beyond that line, so the track swings away and then comes back *under* it. On the
+straight-line side of the track the ground rises into a bench (7-11 m above the track).
+It starts rising only once the track is 18 m away, so the rider who missed the bend is
+already on top. Its edge is a ~40 deg, 12 m wide face (narrower faces alias badly on
+the mesh when they run diagonally). Miss the bend and you ride across the bench and
+fly off the edge back onto the track. Carve it and you ride under a rock wall.
+Planning is pure: candidates are j % 3 == 0 and the forced waypoint is j+2, so no plan
+ever reads a forced waypoint. No ledges in cliff zones, and no step where you land.
 
-Neighbouring sections blend over the first 120 m of a section (`sectionBlend`) with a
-smoothstep, for every parameter. The slope is integrated in closed form: inside a
-section the integral of `lerp(s0, s1, smoothstep(t/B))` is
-`s0 t + (s1 - s0)(B Q(t/B) + max(0, t - B))` with `Q(x) = x^3 - x^4/2`, and summed
-over whole sections it telescopes to a prefix sum of section drops (`_prefix`). The
-prefix sum is memoised by walking from the last answer; slopes and cliff drops are
-quantised to 1/4096 so the sum is bit-identical whatever order it was walked in.
+**Drops.**
+- *Steps* (~1 per km): 4-8 m smoothstep drops over 18 m across the valley. At speed
+  you pop off the top and land on the pitch.
+- *Cliff bands* (~0.45 per km): a 9-14 m rock face, a landing that follows the flight
+  path of a rider at 31 m/s (slower riders meet it at a shallow angle), and a run-out.
+- *Roll-overs:* the section slope changes over only 40 m (`slopeBlend`), so a flat
+  (0.15) into a steep (0.5) is a convex roll you can float off.
+All are folded into the exact prefix sum, so later sections start at the right
+height.
 
-Other shape layers:
-- **Centreline:** a long sweep (30 m, ~2.7 km) plus two meanders (18 m / 8 m) scaled
-  per section. Terrain chunks centre each vertex row on `centerX(d)` so the mesh bends
-  with the run and walls never fall off its ±110 m edge (normals correct for the
-  row offset).
-- **Cross-section:** `gully(u, W, wallK, rock)` widens/narrows with W; `rock`
-  terraces the walls with a smooth staircase (`w - r P/2pi sin(2pi w / P)`), whose
-  steep risers become rock-coloured bands through the normal-based colouring.
-- **Side ridges:** a 12 m half-width berm next to the run on one side (max gradient
-  ~0.5: a wall to carve up, not a ramp). An earlier version scaled with gully width
-  and became a 6 m launch ramp in tight gullies (5 s airs).
-- **Spines:** ridged value noise stretched down the fall line on the walls; the crest
-  is `sqrt(v^2 + 0.01)` instead of `|v|` so it's rounded, not a crease.
-- **Far walls:** +12..25 m rolling peaks near the mesh edge for a skyline.
-- **Cliff bands** (`_cliff`): a 7-10 m rock face over 6 m, then a landing that
-  follows the parabola of a rider at 31 m/s (`cliffDesignSpeed`). Anyone slower drops
-  faster than the ground, so they touch down on it at a shallow angle; then a 60 m
-  concave run-out back to the section slope. The lip wanders ±3.5 m across the
-  valley. Continuous everywhere; the total drop is folded into the prefix sum so the
-  next section starts at the right height. No kickers or rollers within the cliff
-  zone, and `isKeepClear` keeps props off the run-in and landing (|u| < 42).
+**Sections** (280 m): cruise, steep, flat, basin (wide, big swings), gorge (narrow,
+full-height rocky walls, nearly straight), cliff. Each has a ground type (groomed,
+powder, moguls, rocky) with subtle drag/grip. Width and the other params blend over
+100 m, slope over 40 m. Inside a section, the integral of `lerp(s0, s1, smoothstep(t/B))`
+is `s0 t + (s1 - s0)(B Q(t/B) + max(0, t - B))` with `Q(x) = x^3 - x^4/2`, and it
+telescopes over whole sections to a prefix sum of section drops (`_prefix`, memoised,
+quantised to 1/4096 so it's bit-exact).
 
-**Cache hazards.** All per-cell params live in 16-entry direct-mapped caches
-(sections, kickers, rollers). A lookup can evict a slot another caller still holds:
-`height()` copies the cliff params into locals right after `_blend`, and blended
-params go into `this.b` (a scratch array), never read via cache indices later.
-Features that reach into a neighbouring cell (the kicker park lane's 45 m run-in) must
-also look up that cell, or h gets a step at the cell boundary.
+**Rock faces are walls** (`ride.js`): if the ground ahead climbs steeper than
+`PHYS.wallSlope` (0.9), the rider glances off along the face instead of riding up it.
+Without this, drifting into a ledge face from below flung riders 5-10 s into the sky.
 
-**Sim checks** (`npm run sim`): besides speeds and landings it reports cliff
-landings separately, km by section type, and scans each run for height steps with a
-second difference at e = 0.1 m (anything > 0.06 m is a step; the sharpest real
-features give ~0.03).
+**Cache hazards.** Sections, waypoints, kickers and rollers each live in a 16-entry
+direct-mapped cache, and a lookup can evict a slot another caller still holds.
+`height()` copies cliff params into locals right after `_blend`, and reads waypoint and
+ledge data before features run. Features that reach into a neighbouring cell (the
+kicker park lane's run-in) must look that cell up. The park lane must not depend on the
+section, or h steps at section boundaries. `_blend` and `_track` memoise the last d
+(a terrain row shares one d), which made chunk builds faster than before the rework.
+
+**Sim** (`npm run sim`): three riders, `track` (follows it), `lazy` (late, half-hearted
+steering) and `none` (never steers). It reports speeds, time under 11 km/h,
+off-track share, airs, landing impacts (cliff and ledge separately) and prop bumps,
+and scans every run for height steps with a second difference at e = 0.1 m.
 
 ## Art spec: implementation notes and deviations
 
@@ -213,6 +216,26 @@ Heightfield cost is ~2x the old one; a mobile-tier chunk builds in ~1.1 ms on an
 M-series Mac. Ridden in the browser: cliff approach, flight and landing, a tight rocky
 gully, an open powder bowl, a mogul section with a side ridge.
 
+### Session 2b (2026-12-01): map rework after playtest
+Playtest of 2a: "strong under-delivery: no sudden fall-offs, no significant slope
+change, no feeling of moving to the next passage, no curves you have to steer, just a
+straight hill." Rebuilt as above: valley vs zig-zag track, ledge passages, steps,
+bigger and more frequent cliff bands, 40 m slope blends (roll-overs), gorges with
+full-height walls, track readability (groomed ribbon, rippled off-piste, tree-lined
+edges), rock faces as walls in the physics, memoised rows.
+
+Per km: ~2.5 bends with 40 m+ swings, ~1 step, ~0.45 cliff bands, ~0.4 ledge
+passages, ~1.5 kickers. `npm run sim` (12 seeds x 2.5 km): no rider stalls (slowest
+after start: track 54, lazy 44, none 51 km/h; 0 s under 11 km/h). The no-steer rider
+is off the track 52% of the time and drops off ledges (median impact ~13 m/s). Track
+rider: landing median 6.7, p95 12.6, max 13.4 m/s. Cliff landings max ~13; the biggest
+no-steer drops reach 15-17 m/s, by design: big drops land heavy, and impact only
+drives the landing squash and puffs. 0 height steps. Mobile-tier chunk build 0.7 ms
+median on an M-series Mac (was 1.1 ms before the map work). Ridden in the browser: a
+bend into a ledge passage (tree-lined track, bench rising), the overshoot line off the
+ledge (7.6 m above the track mid-flight), the rock wall from below, an 8 m step and a
+gorge.
+
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
   `MeshStandardMaterial` + ACES (per the spec) makes every pixel more expensive.
@@ -238,6 +261,6 @@ gully, an open powder bowl, a mogul section with a side ridge.
 5. **Wingsuit + parachute:** new states `wingsuit` (from `air` on action after N s)
    and `parachute` (from `wingsuit`), landing back into `ride`. Cliff bands exist now
    (`hf.nextCliff(d)` gives the lip); a wingsuit section would want a taller face.
-6. **Map polish:** moguls read faintly at 0.3 m on the desktop mesh; spines on the
-   walls are coarse at the far-wall vertex spacing (5-7 m). A visual pass could add
-   corduroy on groomed sections or a faint tint per ground type.
+6. **Map polish:** rock-band terraces on gorge walls still show some vertex-colour
+   sawtooth. A graphics pass could add corduroy on the track, a lip highlight on
+   ledge edges and step tops (a "drop ahead" cue), and a per-ground tint.

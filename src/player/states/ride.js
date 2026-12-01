@@ -37,6 +37,23 @@ export class RideState {
     }
     p.heading = clamp(p.heading, -PHYS.maxHeading, PHYS.maxHeading);
 
+    // Rock faces (cliff and ledge edges seen from below) are walls, not ramps: if the
+    // ground ahead climbs steeper than PHYS.wallSlope, glance off along the face
+    // (keeping the speed) instead of riding up it and being flung into the sky.
+    const climb = grad.x * Math.sin(p.heading) - grad.z * Math.cos(p.heading);
+    if (climb > PHYS.wallSlope && gl > 1e-4) {
+      const nx = grad.x / gl; // uphill direction
+      const nz = grad.z / gl;
+      let tx = -nz; // contour direction; pick the one that heads downhill (-z)
+      let tz = nx;
+      if (tz > 0) {
+        tx = -tx;
+        tz = -tz;
+      }
+      p.heading = clamp(Math.atan2(tx, -tz), -PHYS.maxHeading, PHYS.maxHeading);
+      p.events.bumped = true;
+    }
+
     const vx = Math.sin(p.heading) * p.speed;
     const vz = -Math.cos(p.heading) * p.speed;
     const vyGround = grad.x * vx + grad.z * vz;

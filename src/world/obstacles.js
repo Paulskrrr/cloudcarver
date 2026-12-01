@@ -10,7 +10,8 @@ import { lerp, smoothstep } from '../core/math.js';
 import { mulberry32 } from '../core/rng.js';
 
 const STRIDE = 4; // collider: x, z, radius, topY
-const EDGE = WORLD.chunkWidth / 2 - 6; // keep props on the terrain mesh
+const EDGE = WORLD.chunkWidth / 2 - 6; // keep props on the terrain mesh (around the valley centre)
+const TRACK = WORLD.trackHalfWidth;
 
 export class Obstacles {
   constructor(scene, heightfield, quality, materials) {
@@ -65,13 +66,23 @@ export class Obstacles {
     for (let i = 0; i < this.treesPer; i++) {
       const id = slot * this.treesPer + i;
       const d = d0 + rng() * this.L;
-      // Sections shape the spread: open bowls get scattered pines across the basin,
-      // tight gullies and cruisy flats keep the line cleaner.
+      // Three kinds of pine: a few on the track itself (something to weave around),
+      // rows lining the track edges (they make the bends readable at speed), and the
+      // rest scattered over the valley floor and walls. Sections scale the density.
       const W = hf.widthAt(d);
-      const inCorr = rng() < pCorr * hf.propsAt(d) && d > WORLD.safeStart;
+      const tx = hf.centerX(d);
+      const vx = hf.valleyX(d);
+      const kind = rng();
+      const inCorr = kind < pCorr * hf.propsAt(d) && d > WORLD.safeStart;
       const side = rng() < 0.5 ? -1 : 1;
-      const u = inCorr ? (rng() * 2 - 1) * 20 * W : side * Math.min(EDGE, Math.max(17, W * 21) + rng() * rng() * 75);
-      const x = hf.centerX(d) + u;
+      const r1 = rng();
+      let x;
+      if (inCorr) x = tx + (r1 * 2 - 1) * TRACK;
+      else if (kind < 0.75) x = tx + side * (TRACK + 2.5 + r1 * 7 + (hf.ledgeSide(d) === side ? 4 : 0)); // lining the track
+      else x = vx + side * Math.min(EDGE, r1 * (W * 48 + 50));
+      if (!inCorr && Math.abs(x - tx) < TRACK + 4) x = tx + side * (TRACK + 4 + r1 * 6);
+      x = Math.max(vx - EDGE, Math.min(vx + EDGE, x));
+      const u = x - tx;
       const z = -d;
       const s = 0.75 + rng() * 0.8;
       const yaw = rng() * Math.PI * 2;
@@ -98,9 +109,15 @@ export class Obstacles {
       const id = slot * this.rocksPer + i;
       const d = d0 + rng() * this.L;
       const W = hf.widthAt(d);
-      const onWall = rng() < 0.3;
-      const u = onWall ? (rng() < 0.5 ? -1 : 1) * Math.min(EDGE, W * 24 + rng() * 50) : (rng() * 2 - 1) * 26 * W;
-      const x = hf.centerX(d) + u;
+      const tx = hf.centerX(d);
+      const vx = hf.valleyX(d);
+      const onWall = rng() < 0.35;
+      const r1 = rng();
+      // Boulders: on the walls, or scattered over the floor (a few end up on the track).
+      let x = onWall ? vx + (r1 < 0.5 ? -1 : 1) * Math.min(EDGE, W * 44 + rng() * 50) : vx + (r1 * 2 - 1) * W * 50;
+      if (!onWall && Math.abs(x - tx) < TRACK && rng() < 0.6) x = tx + (x > tx ? 1 : -1) * (TRACK + 2);
+      x = Math.max(vx - EDGE, Math.min(vx + EDGE, x));
+      const u = x - tx;
       const z = -d;
       const sx = 0.6 + rng() * 1.2;
       const sy = sx * (0.5 + rng() * 0.4);

@@ -57,8 +57,9 @@ export class Terrain {
     // Height scratch grid with a 1-vertex border so normals are seamless across chunks.
     this.hgrid = new Float32Array((vx + 2) * (vz + 2));
     this.kgrid = new Float32Array((vx + 2) * (vz + 2));
-    // Each row of vertices is centred on the corridor (hf.centerX), so the mesh bends
-    // with the meanders and the walls never run off its edge.
+    this.tgrid = new Float32Array((vx + 2) * (vz + 2));
+    // Each row of vertices is centred on the valley (hf.valleyX), so the mesh bends
+    // with it and the walls never run off its edge.
     this.cx = new Float64Array(vz + 2);
 
     this.chunks = [];
@@ -117,17 +118,19 @@ export class Terrain {
     const d0 = k * L;
     const H = this.hgrid;
     const K = this.kgrid;
+    const TW = this.tgrid;
 
     const CX = this.cx;
 
     // 1) Sample heights once per vertex (plus border).
     for (let j = -1; j <= nz + 1; j++) {
       const z = -(d0 + j * dz);
-      const cx = (CX[j + 1] = hf.centerX(d0 + j * dz));
+      const cx = (CX[j + 1] = hf.valleyX(d0 + j * dz));
       for (let i = -1; i <= vx; i++) {
         const g = (j + 1) * gw + (i + 1);
         H[g] = hf.height(xs[i + 1] + cx, z);
         K[g] = hf.kickerWeight;
+        TW[g] = hf.trackWeight;
       }
     }
 
@@ -160,8 +163,10 @@ export class Terrain {
         // §4 colour from the world-space normal Y: cream snow on gentle ground,
         // periwinkle in steeper hollows, terracotta / slate-violet rock where normal.y < 0.65.
         // Kicker ramps blend to coral toward the lip (§4 park features).
+        // The groomed track stays clean cream; the untracked snow either side is a
+        // touch shaded, so the run reads as a ribbon you can follow through the bends.
         c.copy(COL.lit);
-        c.lerp(COL.shade, smoothstep(0.96, 0.74, nyv) * 0.75);
+        c.lerp(COL.shade, Math.max(smoothstep(0.96, 0.74, nyv) * 0.75, 0.5 * (1 - TW[g])));
         const rock = smoothstep(0.72, 0.62, nyv);
         if (rock > 0) {
           const mixRock = smoothstep(-0.3, 0.3, valueNoise(this.hf.seed + 9, x / 45, d / 45));
