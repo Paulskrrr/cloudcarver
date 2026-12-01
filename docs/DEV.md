@@ -262,11 +262,17 @@ Only `src/fx/`, `game.js` wiring and pool sizes in `quality.js` changed.
   ends, eased in over ~1 s, fewer of them.
 - Tiers: `particles` 160/400 -> 220/560, `puffDensity` 0.75/1, `streaks` 36/80 -> 28/60.
 
-`?q=low` at 844x390, scripted 90 s rides (seeds 23757 and 1234), before -> after: draw
-calls 42 max both; triangles avg ~101.7k -> ~96.7k, max 108.1k -> 102.4k; peak live
-puffs 90 of 220 (159 with full-lock slaloming and constant ollies, max 107.7k tris).
-All FX updates together ~0.004 ms/frame on an M-series Mac. Fill cost of the larger
-puffs on a real phone is not measured.
+After rebasing onto the reworked map: landings scale in two tiers (`power` up to
+~9.5 m/s, `huge` from 9.5 to 16.5 m/s: wider, taller burst plus a second ring); a
+`bumped` with no prop nearby is a rock-face glance and gets its own puff; untracked snow
+(`1 - hf.trackWeight`) counts as loose.
+
+`?q=low` at 844x390, scripted 90 s rides (seeds 23757 and 1234, plus one with full-lock
+slaloming and constant ollies), map `c012f52` before -> after the effects: draw calls
+42 max both; triangles avg ~102k -> ~97k, max 108.1k -> 107.3k; peak live puffs 160 of
+160 (pool saturated) -> 150 of 220. All FX updates together went from ~0.003 to
+~0.005 ms/frame on an M-series Mac. Fill cost of the larger puffs on a real phone is not
+measured.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
