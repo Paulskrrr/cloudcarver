@@ -127,7 +127,9 @@ export function glide(v, heading, fwd, kLift, kDrag, maxLift, scale, dt, liftCut
   const flare = Math.max(0, -fwd);
   const q = sp * sp * scale;
   const kL = kLift * (1 - PHYS.diveLift * dive + PHYS.flareLift * flare);
-  const kD = kDrag * (1 - PHYS.diveDrag * dive + PHYS.flareDrag * flare);
+  // Drag eases off toward the top end (see PHYS.glideDragEase).
+  const ease = 1 - PHYS.glideDragEase * smoothstep(PHYS.easeSpeed[0], PHYS.easeSpeed[1], sp);
+  const kD = kDrag * (1 - PHYS.diveDrag * dive + PHYS.flareDrag * flare) * ease;
   let lift = Math.min(kL * q, maxLift * PHYS.g) * liftCut;
   // A full dive pushes the path down (negative lift); fade that out between ~70 and ~84
   // deg so it settles straight down instead of tipping over onto its back.

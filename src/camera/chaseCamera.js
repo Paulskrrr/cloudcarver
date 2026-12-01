@@ -1,7 +1,8 @@
 // §5 dynamic camera: spring-damped third-person follow with a subtle horizontal sway
-// into the carve and a gentle FOV expansion (up to +8 deg) with speed. Never dips under
-// the snow, and keeps the horizontal FOV between CAMERA.minHFov and maxHFov so wide
-// landscape phones don't go fisheye and narrow windows don't tunnel.
+// into the carve and a FOV expansion with speed (CAMERA.fovBoost, then fovRush toward
+// the top end). Never dips under the snow, and keeps the base horizontal FOV between
+// CAMERA.minHFov and maxHFov so wide landscape phones don't go fisheye and narrow
+// windows don't tunnel.
 import * as THREE from 'three';
 import { CAMERA } from '../config.js';
 import { clamp, damp, dampAngle, smoothstep } from '../core/math.js';
@@ -28,6 +29,7 @@ export class ChaseCamera {
     this.lift = 0;
     this.wing = 0;
     this.dive = 0;
+    this.rush = 0;
     this.t = 0;
     this.look = new THREE.Vector3();
     this.s = { p: new THREE.Vector3(), v: new THREE.Vector3() };
@@ -49,6 +51,7 @@ export class ChaseCamera {
     this.sway = 0;
     this.wing = 0;
     this.dive = 0;
+    this.rush = 0;
     this.computeDesired(ps, 0);
     this.s.p.copy(this._desired);
     this.s.v.set(0, 0, 0);
@@ -61,7 +64,7 @@ export class ChaseCamera {
   computeDesired(ps, sf) {
     const dx = Math.sin(this.yaw);
     const dz = -Math.cos(this.yaw);
-    const dist = CAMERA.dist + CAMERA.distBoost * sf + CAMERA.wingDist * this.wing;
+    const dist = CAMERA.dist + CAMERA.distBoost * sf + CAMERA.wingDist * this.wing - CAMERA.rushDist * this.rush;
     const height = CAMERA.height + CAMERA.heightBoost * sf + this.lift + CAMERA.wingHeight * this.wing;
     // Sway: slide sideways toward the outside of the carve (right vector = (-dz, dx)).
     const side = this.sway * CAMERA.swayDist;
@@ -88,6 +91,7 @@ export class ChaseCamera {
     // close behind (less follow lag, see CAMERA.diveLagSpeed) to show the speed.
     this.wing = damp(this.wing, ps.wing, 1.5, dt);
     this.dive = damp(this.dive, ps.prone ? 1 : 0, 1.2, dt);
+    this.rush = damp(this.rush, ps.rush, 2.5, dt);
     this.t += dt;
 
     this.computeDesired(ps, sf);
@@ -145,9 +149,12 @@ export class ChaseCamera {
     cam.rotateZ(this.sway * CAMERA.swayRoll + roll);
 
     // Speed FOV: +0..fovBoost degrees up to refTopSpeed, and a little more past it (a
-    // tuck runs ~35% faster), so going beyond the old top speed still reads.
+    // tuck runs ~35% faster), so going beyond the old top speed still reads. From there
+    // the rush adds up to fovRush more, all the way to the top end.
     const fovSf = clamp(ps.speedFrac, 0, 1.25);
-    this.fov = damp(this.fov, this.baseFov + CAMERA.fovBoost * fovSf, 3, dt);
+    const rushFov = CAMERA.fovRush * Math.min(1, this.baseFov / CAMERA.fovBase) * this.rush;
+    const fov = Math.min(CAMERA.maxFov, this.baseFov + CAMERA.fovBoost * fovSf + rushFov);
+    this.fov = damp(this.fov, fov, 3, dt);
     if (Math.abs(cam.fov - this.fov) > 0.01) {
       cam.fov = this.fov;
       cam.updateProjectionMatrix();

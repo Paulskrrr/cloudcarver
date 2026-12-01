@@ -12,6 +12,7 @@ import { damp, lerp, smoothstep } from '../core/math.js';
 const N = 40; // points per trail
 const SPACING = 0.45; // m between points
 const LIFE = [0.14, 0.36]; // s until a point has faded out: slow .. fast (~2.5 m .. ~15 m long)
+const MAX_LENGTH = 17; // m: at top-end speeds the life shortens instead, or the trail runs past the camera
 const NEAR = [2.5, 6.5]; // m from the camera: the trail streams back toward it, so fade it out up close
 const HALF = 0.05; // m half-width at the head
 const SPEED = [16, 40]; // m/s: shortest / faintest .. longest / brightest (glide ~26, full dive ~43)
@@ -142,7 +143,8 @@ export class WingTrails {
     const mix = wing > 0.02 ? 1 : prone > 0.02 ? 0 : this.style; // 1 wingsuit .. 0 board dive
     this.style = damp(this.style, mix, 4, dt);
     // Eased, since a uniform change re-times the whole drawn trail at once.
-    this.life = damp(this.life, lerp(LIFE[0], LIFE[1], f) * lerp(PRONE_LIFE, 1, this.style), 3, dt);
+    const life = Math.min(lerp(LIFE[0], LIFE[1], f), MAX_LENGTH / Math.max(ps.speed, 1));
+    this.life = damp(this.life, life * lerp(PRONE_LIFE, 1, this.style), 3, dt);
     this.material.uniforms.uLife.value = this.life;
     this.half = HALF * lerp(PRONE_HALF, 1, this.style);
     if (k < 0.02) {

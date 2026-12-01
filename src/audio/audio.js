@@ -17,7 +17,9 @@ const SMOOTH = 0.08; // s, time constant for continuous parameters
 // Flying: no periodic flutter (a steady 7 Hz amplitude wobble read as a helicopter).
 // Instead slow, irregular gusts (two incommensurate slow sines) nudge the level and the
 // brightness, and a soft high "rush" band fills in while airborne.
-const WIND = { gain: 0.16, airBoost: 1.5, wingBoost: 1.8, lowHz: 260, highHz: 1500, gust: 0.14, rushGain: 0.05, rushHz: 2600 };
+// top*: extra level and brightness toward the top end (ps.rush), where speedFrac no
+// longer grows.
+const WIND = { gain: 0.16, airBoost: 1.5, wingBoost: 1.8, lowHz: 260, highHz: 1500, gust: 0.14, rushGain: 0.05, rushHz: 2600, topBoost: 0.25, topHz: 900, topRushHz: 900 };
 const NOISE_SECONDS = 8; // long loops, crossfaded seamlessly: no audible repeat or click
 const CARVE = { gain: 0.14, lowHz: 1400, highHz: 3200 };
 const NITRO = { gain: 0.2, hz: 700 };
@@ -234,17 +236,22 @@ export class GameAudio {
     const sf = clamp(num(ps.speedFrac), 0, 1.3);
     const airborne = !ps.grounded;
     const wing = clamp(num(ps.wing), 0, 1);
+    const top = clamp(num(ps.rush), 0, 1);
     this.bumpCool = Math.max(0, this.bumpCool - dt);
 
     // Wind, with slow irregular gusts in the air (never a steady beat).
     this.gustT += dt;
     const g = this.gustT;
     const gust = airborne ? WIND.gust * (0.6 * Math.sin(g * 1.43) + 0.4 * Math.sin(g * 3.71 + 1.7)) : 0;
-    const windAmt = sf * (1 + (airborne ? WIND.airBoost - 1 : 0) + wing * (WIND.wingBoost - WIND.airBoost));
+    const flying = 1 + (airborne ? WIND.airBoost - 1 : 0) + wing * (WIND.wingBoost - WIND.airBoost);
+    const windAmt = sf * flying * (1 + WIND.topBoost * top);
     this.windGain.gain.setTargetAtTime(clamp(WIND.gain * (0.12 + windAmt * 0.9) * (1 + gust), 0, 0.5), t, 0.25);
     const bright = clamp(sf * 0.6 + (airborne ? 0.25 : 0) + wing * 0.3 + gust * 0.5, 0, 1);
-    this.windFilter.frequency.setTargetAtTime(WIND.lowHz + (WIND.highHz - WIND.lowHz) * bright, t, 0.3);
-    this.rushGain.gain.setTargetAtTime(airborne ? WIND.rushGain * clamp(sf, 0, 1.2) * (1 + 0.5 * wing) * (1 + gust) : 0, t, 0.3);
+    this.windFilter.frequency.setTargetAtTime(WIND.lowHz + (WIND.highHz - WIND.lowHz) * bright + WIND.topHz * top, t, 0.3);
+    this.rushFilter.frequency.setTargetAtTime(WIND.rushHz + WIND.topRushHz * top, t, 0.3);
+    // On the snow only the top end brings the high rush in.
+    const rushAmt = airborne ? clamp(sf, 0, 1.2) * (1 + 0.5 * wing) * (1 + top) : top;
+    this.rushGain.gain.setTargetAtTime(WIND.rushGain * rushAmt * (1 + gust), t, 0.3);
 
     // Carving hiss: only on snow, grows with speed and steering.
     const steer = Math.abs(num(ps.steer));

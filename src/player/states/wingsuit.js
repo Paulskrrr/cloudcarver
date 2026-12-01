@@ -44,12 +44,21 @@ export class WingsuitState {
     const ceil = 1 - PHYS.wingCeilingCut * smoothstep(PHYS.wingCeiling[0], PHYS.wingCeiling[1], above);
     glide(v, p.heading, p.fwd, PHYS.wingLift, PHYS.wingDrag, PHYS.wingMaxLift, this.open, dt, ceil);
     v.y -= PHYS.g * dt;
-    // Nitro: the back jets push along the flight path.
+    // Pushes along the flight path: the dive rush and the nitro jets.
     const sp = v.length();
-    if (sp > 0.5) v.multiplyScalar(1 + (p.nitroPush(sp) * dt) / sp);
+    if (sp > 0.5) v.multiplyScalar(1 + ((this.diveRush(sp, -v.y / sp) + p.nitroPush(sp)) * dt) / sp);
 
     p.pos.addScaledVector(v, dt);
     if (landIfDown(p)) return;
     p.deflectOffProps();
+  }
+
+  /** m/s^2 of extra push while diving (PHYS.diveRush). down: 0 level .. 1 straight down. */
+  diveRush(speed, down) {
+    const dive = Math.max(0, this.p.fwd) * Math.max(0, down) * this.open;
+    if (dive <= 0) return 0;
+    const [i0, i1] = PHYS.diveRushIn;
+    const [o0, o1] = PHYS.diveRushOut;
+    return PHYS.diveRush * dive * smoothstep(i0, i1, speed) * (1 - smoothstep(o0, o1, speed));
   }
 }

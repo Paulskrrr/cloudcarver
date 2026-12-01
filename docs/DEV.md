@@ -754,6 +754,45 @@ failed to leave. Two causes, two fixes:
   brightness, slower smoothing (0.25-0.3 s), a soft high "rush" band while airborne, and
   8 s noise loops with DC removed and a 0.3 s equal-power crossfade at the seam.
 
+### Session 2j (2026-12-01): a higher top end
+Playtest ask: raise the reachable top speed and the way speed scales toward the upper
+end; the game should feel faster once you carry speed in the wingsuit, above all when
+diving. Low-speed handling is unchanged (a neutral glide is still 25.8 m/s, cruise on
+the board the same); everything new starts above ~30 m/s.
+- **Physics** (`PHYS`): `glideDragEase` 0.25 / `rideDragEase` 0.12: drag grows less
+  steeply between `easeSpeed` 30 and 55 m/s (wingsuit, board dive and snow), so speed
+  keeps building and carried speed lasts. `diveRush` 4.5 m/s^2: a push along the path
+  while diving (x steepness, fades in 28-38 m/s, out 52-68), because the soft ceiling
+  leaves only a few seconds of height. `wingMaxLift` 3.2 -> 3.8 g so pull-outs from the
+  faster dives lose no more height than before. Caps: `maxSpeed` 44 -> 49, `overSpeed`
+  and `nitroMaxSpeed` 56 -> 66 m/s, `proneThrustFade` [38, 54] -> [42, 62].
+- **Hidden limits found:** `speedFrac` (speed / 28) saturates at ~36 m/s, and the
+  camera FOV, camera distance, wind streaks, wind sound and rider flutter all hang off it
+  or off ranges ending at 34-56 m/s, so nothing got faster-feeling above that. New
+  snapshot value `rush` (0..1 across `PHYS.rushSpeed` 32-66 m/s) drives: FOV up to
+  +6 deg more (scaled down on wide phones), camera 0.8 m closer, buffeting to 60 m/s,
+  streaks 50% longer / brighter, wind louder and brighter (`audio.js` `top*`).
+  Wind streaks now follow the flight path's pitch (they were horizontal, so in a dive
+  they fell out of view) and respawn when they drift off the line. Wing trails are capped
+  at 17 m so they don't run past the camera.
+- **Numbers** (before -> after; probe script, 60 Hz): full dive from a glide, free air,
+  after 3 / 5 / 8 s: 39.6 / 48.5 / 55.7 -> 44.8 / 60.2 / 66.7 m/s; terminal 60.7 -> 70.1.
+  Dive to the snow over the cruise slope from 30 / 50 / 70 m: 35.7 / 39.3 / 42.1 ->
+  39.9 / 43.5 / 48.2 m/s (129 / 141 / 152 -> 144 / 157 / 174 km/h). Neutral flight after a
+  3 s dive stays above 35 m/s for 3.4 -> 3.6 s (5 s dive: 3.6 -> 4.1 s). Board tuck on
+  slope 0.30 / 0.50: 40.6 / 44.0 -> 41.7 / 49.0; board dive from 50 m 55.4 -> 57.2;
+  nitro on the board 57 -> 67 m/s. Real map, dip-pilot (8 seeds x 150 s): wingsuit p99
+  42.0 -> 46.4, max 60.8 -> 61.4 m/s. Dive / flare pumping over 3 min stays bounded
+  (highest 66 -> 72 m above the snow).
+- Collisions: the 120 Hz step at 70 m/s is 0.58 m, under the smallest prop touch
+  diameter (1.15 m), so props can't be skipped. `npm run sim` (12 x 6 km; riders never
+  press W or Q): unchanged speeds (avg 105 km/h), 0 stalls, 0 height steps; cliff landing
+  max 23.6 -> 27.7 m/s, bumps up ~10-25% (faster steep sections).
+- Left to `fx/speedBlur.js` (owned by the map-look work): its `SPEED` [30, 54] and
+  `AMOUNT` 0.075 saturate below the new top; suggested `SPEED` [30, 66], `AMOUNT` 0.095.
+- Not verified: by ear (sound), on a real phone, or terrain streaming at 66 m/s beyond
+  a few seconds of browser flight (chunk builds 8-15 ms at most, one per frame).
+
 ### Music
 - **Soundtrack** (`audio/music/cloudcarver.m4a`, a Suno instrumental, 3:38, AAC 128 kbps,
   ~3.5 MB, encoded from the 48 kHz WAV with ffmpeg). Streamed from an `<audio>` element

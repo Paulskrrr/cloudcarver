@@ -64,6 +64,7 @@ export class Player {
       fwd: 0,
       speed: 0,
       speedFrac: 0,
+      rush: 0, // 0..1 across PHYS.rushSpeed: the upper end, for camera and wind effects
       grounded: true,
       wing: 0, // 0..1: how far the wingsuit is open (0 unless gliding)
       prone: false, // board dive: lying flat on the board
@@ -383,6 +384,7 @@ export class Player {
     s.fwd = this.fwd;
     s.speed = sp;
     s.speedFrac = clamp(sp / PHYS.refTopSpeed, 0, 1.3);
+    s.rush = smoothstep(PHYS.rushSpeed[0], PHYS.rushSpeed[1], sp);
     s.grounded = this.stateName === 'ride';
     s.wing = this.stateName === 'wingsuit' ? this.states.wingsuit.open : 0;
     s.prone = this.stateName === 'air' && this.states.air.prone;

@@ -10,7 +10,17 @@ export const PHYS = {
   dragQuad: 0.0031,
   turnDrag: 0.05, // extra decel per unit of |steer| per m/s
   refTopSpeed: 28,
-  maxSpeed: 44, // ~158 km/h: only a tuck on a steep pitch gets near it
+  maxSpeed: 49, // ~176 km/h: only a tuck on a steep pitch gets near it
+  // Past easeSpeed[0] drag grows less steeply, up to this share less at easeSpeed[1]:
+  // cruising is unchanged, but speed keeps building toward the top end and carried speed
+  // lasts. rideDragEase on the snow, glideDragEase in the wingsuit and board dive.
+  rideDragEase: 0.12,
+  glideDragEase: 0.25,
+  easeSpeed: [30, 55], // m/s
+  // Speed range of the "rush" effects (extra FOV, closer camera, longer wind streaks,
+  // brighter wind, buffeting): snapshot.rush goes 0..1 across it. speedFrac saturates
+  // at ~36 m/s, so without this nothing changes above that.
+  rushSpeed: [32, 66], // m/s
   // Long runs: the board gets faster, gently. Over rampStart..rampEnd seconds of riding (smoothstep)
   // the top speed grows by rampSpeedGain and ground drag eases by rampDragEase (the clamp alone
   // would not do it: cruise speed is set by drag). ~+16% cruise / +18% cap by 4.5 min.
@@ -66,7 +76,7 @@ export const PHYS = {
   // last minutes (the soft ceiling below keeps them near the terrain).
   wingLift: 0.014,
   wingDrag: 0.00444,
-  wingMaxLift: 3.2, // x g: how hard a pull-out can turn the flight path upward
+  wingMaxLift: 3.8, // x g: how hard a pull-out can turn the flight path upward (only bites at speed)
   // Soft ceiling: lift fades by up to wingCeilingCut between these heights above the
   // snow, so a long glide or a held flare settles at ~30-55 m instead of climbing
   // hundreds of metres over steep stretches. Swoops low down are unaffected.
@@ -89,6 +99,12 @@ export const PHYS = {
   // Playtest: flare drag x 2.3 braked harder than gravity at dive speed: no rise.
   diveLift: 1.35,
   diveDrag: 0.4,
+  // A gamey push along the flight path while diving, so even a short dip builds real speed
+  // (the soft ceiling leaves only a few seconds of height). Scaled by the dive input and
+  // by how steeply the path points down; fades in over diveRushIn, out over diveRushOut.
+  diveRush: 4.5, // m/s^2
+  diveRushIn: [28, 38], // m/s
+  diveRushOut: [52, 68], // m/s
   flareLift: 1.1,
   flareDrag: 0.15,
   // Touching down from the wingsuit (still flying, or folded earlier in the same air)
@@ -105,7 +121,7 @@ export const PHYS = {
   // Board dive: folding the wings high above the snow (Q again, at least proneMinHeight
   // up) lays the rider flat on the board, holding its rails. A streamlined, fast-sinking
   // glider: little lift, very little drag and extra gravity, so it drops much quicker
-  // than the wingsuit but turns that drop into speed (~150-190 km/h). W / S steepen /
+  // than the wingsuit but turns that drop into speed (~150-210 km/h). W / S steepen /
   // flatten it with the wingsuit's dive / flare multipliers. proneRise s before impact
   // (or below proneRise m) the rider gets up into a deep squat for the landing.
   proneMinHeight: 9, // m above the snow
@@ -117,11 +133,11 @@ export const PHYS = {
   // (a gamey push: gravity alone only adds ~4 m/s per second in a shallow dive),
   // fading out between these horizontal speeds.
   proneThrust: 3, // m/s^2
-  proneThrustFade: [38, 54], // m/s
+  proneThrustFade: [42, 62], // m/s
   proneTurnRate: 0.9, // rad/s
   proneRise: [0.6, 2.5], // s to impact, m above the snow
   diveCarry: 0.6, // share of the total speed a landing out of the wingsuit keeps at least
-  overSpeed: 56, // m/s (~200 km/h): landing cap after a dive or boost; ride drag bleeds anything over maxSpeed
+  overSpeed: 66, // m/s (~238 km/h): landing cap after a dive or boost; ride drag bleeds anything over maxSpeed
   microAir: 0.22, // s; shorter airs are treated as bumps (no landing fx, trail continues)
 
   // Nitro (E / the nitro button, once full). Good jumps charge it: each landing adds
@@ -136,7 +152,7 @@ export const PHYS = {
   nitroJump: [2, 4.5], // m of peak height above the snow: none .. full share
   nitroTime: 5, // s
   nitroAccel: 16, // m/s^2
-  nitroMaxSpeed: 56, // m/s (~200 km/h, = overSpeed)
+  nitroMaxSpeed: 66, // m/s (~238 km/h, = overSpeed)
 
   // Props never end a run: touching one slides you around it, keeping this much speed.
   deflectKeep: 0.96,
@@ -286,8 +302,13 @@ export const CAMERA = {
   diveLagSpeed: 10, // m/s: the same in the board dive (the camera closes in)
   wingDist: 0.6, // m further back while the wingsuit is open
   wingHeight: 1.5, // m higher: look down onto the back and the spread wings
+  // Upper end (snapshot.rush, see PHYS.rushSpeed): on top of fovBoost the view widens by
+  // up to fovRush deg (less on wide phones, whose base FOV is narrower) and the camera
+  // moves rushDist m closer, so the snow streams past.
+  fovRush: 6,
+  rushDist: 0.8,
   // Buffeting at high speed (wind), fading in between these speeds (m/s).
-  buffetSpeed: [34, 56],
-  buffet: 0.025, // m
-  buffetRoll: 0.006, // rad
+  buffetSpeed: [34, 60],
+  buffet: 0.034, // m
+  buffetRoll: 0.008, // rad
 };

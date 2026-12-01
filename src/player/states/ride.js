@@ -32,7 +32,8 @@ export class RideState {
       p.boostTime -= dt;
       boostDrag = 1 - 0.6 * smoothstep(0, PHYS.wingBoostHold, p.boostTime);
     }
-    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag * (1 - PHYS.tuckDrag * tuck) * boostDrag * (1 - PHYS.rampDragEase * p.speedRamp());
+    const topEase = 1 - PHYS.rideDragEase * smoothstep(PHYS.easeSpeed[0], PHYS.easeSpeed[1], v);
+    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * topEase * hf.groundDrag * (1 - PHYS.tuckDrag * tuck) * boostDrag * (1 - PHYS.rampDragEase * p.speedRamp());
     a -= PHYS.turnDrag * Math.abs(steer) * v;
     a -= PHYS.brakeDecel * brake * smoothstep(PHYS.brakeFloor[0], PHYS.brakeFloor[1], v);
     const nitro = p.nitroPush(v);
