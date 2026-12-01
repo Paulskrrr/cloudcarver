@@ -30,6 +30,7 @@ export class Player {
     this._push = { x: 0, z: 0 };
     this.touching = false;
     this.touchTime = 0;
+    this.freeTime = 0;
     this.ghost = 0;
 
     this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false };
@@ -71,6 +72,7 @@ export class Player {
     this.acc = 0;
     this.touching = false;
     this.touchTime = 0;
+    this.freeTime = 0;
     this.ghost = 0;
     this.pendingAction = false;
     this.hf.normal(x, z, this.normal);
@@ -113,6 +115,22 @@ export class Player {
   }
 
   /**
+   * Counts time in contact with props or rock faces (RideState calls this when it
+   * glances off a face). Two props, or a prop at the foot of a face, can form a pocket
+   * whose pushes cancel, and contact there flickers on and off from step to step. So the
+   * timer survives gaps shorter than PHYS.contactGap, and anything longer than
+   * PHYS.wedgeTime is a wedge: props are ghosted for PHYS.ghostTime and the rider slides out.
+   */
+  noteContact() {
+    this.freeTime = 0;
+    this.touchTime += PHYS.dt;
+    if (this.touchTime > PHYS.wedgeTime) {
+      this.ghost = PHYS.ghostTime;
+      this.touchTime = 0;
+    }
+  }
+
+  /**
    * Called by states after moving. If the rider overlaps a tree or rock, push them out
    * and keep only the velocity that slides along it: a glancing nudge, never a stop.
    */
@@ -126,16 +144,11 @@ export class Player {
     }
     if (!this.obstacles || !this.obstacles.resolve(this.pos, PHYS.riderRadius, n)) {
       this.touching = false;
-      this.touchTime = 0;
+      this.freeTime += PHYS.dt;
+      if (this.freeTime > PHYS.contactGap) this.touchTime = 0;
       return false;
     }
-    // Two props close together can form a pocket whose pushes cancel. A real slide
-    // along one prop lasts well under 0.2 s, so anything longer is a wedge: ghost out.
-    this.touchTime += PHYS.dt;
-    if (this.touchTime > PHYS.wedgeTime) {
-      this.ghost = PHYS.ghostTime;
-      this.touchTime = 0;
-    }
+    this.noteContact();
     const hs0 = Math.hypot(this.vel.x, this.vel.z);
     const vn = this.vel.x * n.x + this.vel.z * n.z;
     if (vn < 0) {

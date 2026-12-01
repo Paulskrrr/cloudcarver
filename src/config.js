@@ -18,6 +18,7 @@ export const PHYS = {
   turnRateHigh: 1.1, // rad/s at top speed
   fallLinePull: 2.6, // how strongly the board turns toward the fall line (keeps you in the gully)
   maxHeading: 1.35, // rad from straight downhill, prevents riding uphill
+  stallSpeed: 3, // m/s: climbing below ~this (+6) the edge lets go and gravity turns you downhill
 
   // Air
   launchEps: 0.002, // m the ballistic path must clear the ground by to go airborne
@@ -30,7 +31,8 @@ export const PHYS = {
   // Props never end a run: touching one slides you around it, keeping this much speed.
   deflectKeep: 0.96,
   wallSlope: 0.9, // ground climbing steeper than this along the heading is a wall: glance off
-  wedgeTime: 0.2, // s of continuous contact that counts as wedged between props
+  wedgeTime: 0.2, // s of contact (props or rock faces) that counts as wedged
+  contactGap: 0.15, // s without contact before the wedge timer resets (contact flickers in a pocket)
   ghostTime: 0.35, // s the rider then passes through props
 
   riderRadius: 0.4,

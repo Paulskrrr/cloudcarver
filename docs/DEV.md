@@ -236,6 +236,19 @@ bend into a ledge passage (tree-lined track, bench rising), the overshoot line o
 ledge (7.6 m above the track mid-flight), the rock wall from below, an 8 m step and a
 gorge.
 
+### Session 2b fix: no pockets, no stalls against walls
+Reported by the map-graphics session: a prop at the foot of a rock face makes a pocket.
+The wall deflection turns the rider into the prop, the prop pushes back, and contact
+flickers between steps, so the wedge timer kept resetting and never fired (seed 8,
+d 1946 pinned the track autopilot for 15 min with their prop layout). Fixes:
+- `Player.noteContact()`: prop touches *and* rock-face glances count toward the wedge
+  timer, and it only resets after `PHYS.contactGap` (0.15 s) without contact. A wedge
+  (> 0.2 s) ghosts props for 0.35 s, and the rider slides along the face and out.
+- Holding into a wall can't stall you any more: when climbing below ~9 m/s, steering
+  fades (`PHYS.stallSpeed`) and the fall-line pull triples, so the nose swings downhill.
+Verified on a copy of the map-graphics branch with its prop guard removed: the old
+physics reproduced the pin, the new one rides through at 50 km/h (all riders ≥ 50 km/h).
+
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
   `MeshStandardMaterial` + ACES (per the spec) makes every pixel more expensive.
