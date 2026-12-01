@@ -28,6 +28,9 @@ export class Player {
     this.acc = 0;
     this._grad = { x: 0, z: 0 };
     this._push = { x: 0, z: 0 };
+    this.touching = false;
+    this.touchTime = 0;
+    this.ghost = 0;
 
     this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false };
 
@@ -66,6 +69,9 @@ export class Player {
     this.steer = 0;
     this.startD = d;
     this.acc = 0;
+    this.touching = false;
+    this.touchTime = 0;
+    this.ghost = 0;
     this.pendingAction = false;
     this.hf.normal(x, z, this.normal);
     this.setState('ride');
@@ -112,7 +118,24 @@ export class Player {
    */
   deflectOffProps() {
     const n = this._push;
-    if (!this.obstacles || !this.obstacles.resolve(this.pos, PHYS.riderRadius, n)) return false;
+    if (this.ghost > 0) {
+      // Escaping a pocket between props: pass through for a moment.
+      this.ghost -= PHYS.dt;
+      this.touching = false;
+      return false;
+    }
+    if (!this.obstacles || !this.obstacles.resolve(this.pos, PHYS.riderRadius, n)) {
+      this.touching = false;
+      this.touchTime = 0;
+      return false;
+    }
+    // Two props close together can form a pocket whose pushes cancel. A real slide
+    // along one prop lasts well under 0.2 s, so anything longer is a wedge: ghost out.
+    this.touchTime += PHYS.dt;
+    if (this.touchTime > PHYS.wedgeTime) {
+      this.ghost = PHYS.ghostTime;
+      this.touchTime = 0;
+    }
     const hs0 = Math.hypot(this.vel.x, this.vel.z);
     const vn = this.vel.x * n.x + this.vel.z * n.z;
     if (vn < 0) {
@@ -131,7 +154,10 @@ export class Player {
       this.vel.x = (tx / tl) * hs0;
       this.vel.z = (tz / tl) * hs0;
     }
-    const hs = hs0 * PHYS.deflectKeep;
+    // The speed cost is paid once per touch, not per physics step: sliding along a trunk
+    // or squeezing between two boulders must never grind the rider to a halt.
+    const hs = this.touching ? hs0 : hs0 * PHYS.deflectKeep;
+    this.touching = true;
     this.heading = clamp(Math.atan2(this.vel.x, -this.vel.z), -PHYS.maxHeading, PHYS.maxHeading);
     this.speed = hs;
     this.vel.x = Math.sin(this.heading) * hs;
