@@ -181,6 +181,24 @@ export class Player {
     this.writeSnapshot();
   }
 
+  /** A boost ring: +dv m/s along the heading (capped at PHYS.overSpeed), with the low-drag carry. */
+  addBoost(dv) {
+    if (this.stateName === 'ride') {
+      const before = this.speed;
+      this.speed = Math.min(Math.max(before, before + dv), PHYS.overSpeed);
+      this.events.boost = this.speed - before;
+    } else {
+      const hs = Math.hypot(this.vel.x, this.vel.z);
+      if (hs > 0.1) {
+        const k = Math.min(hs + dv, PHYS.overSpeed) / hs;
+        this.vel.x *= k;
+        this.vel.z *= k;
+        this.events.boost = hs * (k - 1);
+      }
+    }
+    this.boostTime = Math.max(this.boostTime, PHYS.wingBoostHold);
+  }
+
   /** 0..1: how far the long-run speed-up has come (eased in after rampStart, flat after rampEnd). */
   speedRamp() {
     return smoothstep(PHYS.rampStart, PHYS.rampEnd, this.runTime);

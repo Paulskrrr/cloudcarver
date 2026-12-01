@@ -10,6 +10,7 @@ import { Rider } from './art/rider.js';
 import { Heightfield } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
 import { Obstacles } from './world/obstacles.js';
+import { Boosts } from './world/boosts.js';
 import { Player } from './player/player.js';
 import { ChaseCamera } from './camera/chaseCamera.js';
 import { CarveTrail } from './fx/carveTrail.js';
@@ -47,6 +48,7 @@ export class Game {
     this.obstacles = new Obstacles(scene, this.hf, quality, this.mats);
     this.terrain = new Terrain(scene, this.hf, quality, this.mats, this.obstacles);
     this.player = new Player(this.hf, this.obstacles);
+    this.boosts = new Boosts(scene, this.hf, quality, this.player); // after the player: reads its position
     this.rider = new Rider(scene, this.mats);
     this.chase = new ChaseCamera(this.camera, this.hf);
     this.trail = new CarveTrail(scene, quality, this.hf);
@@ -56,7 +58,7 @@ export class Game {
     this.wingTrails = new WingTrails(scene, this.rider, this.camera); // after the rider: reads its wing tips
     this.nitroJets = new NitroJets(scene, this.rider, quality); // after the rider: reads its jet nozzles
     this.chargeBurst = new ChargeBurst(scene, quality);
-    this.visuals = [this.obstacles.landmarks, this.lighting, this.rider, this.trail, this.spray, this.puffs, this.streaks, this.wingTrails, this.nitroJets, this.chargeBurst];
+    this.visuals = [this.boosts, this.obstacles.landmarks, this.lighting, this.rider, this.trail, this.spray, this.puffs, this.streaks, this.wingTrails, this.nitroJets, this.chargeBurst];
 
     this.hud = new Hud();
     this.hud.bindWing(() => input.pressWing());
