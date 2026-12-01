@@ -1,0 +1,66 @@
+// RIDE: board on the snow. Speed = slope gravity - drag - carving cost.
+// Goes airborne when the ground falls away faster than gravity can pull us down.
+import { PHYS } from '../../config.js';
+import { clamp, lerp, wrapAngle } from '../../core/math.js';
+
+export class RideState {
+  constructor(player) {
+    this.p = player;
+  }
+
+  enter() {}
+
+  step(dt, steer, action) {
+    const p = this.p;
+    const hf = p.hf;
+    const g = PHYS.g;
+    const grad = hf.gradient(p.pos.x, p.pos.z, p._grad);
+
+    // Along-track acceleration (horizontal component of g*sin(slope)).
+    const ux = Math.sin(p.heading);
+    const uz = -Math.cos(p.heading);
+    const s = grad.x * ux + grad.z * uz;
+    const v = p.speed;
+    let a = (-g * s) / (1 + s * s);
+    a -= PHYS.dragLin * v + PHYS.dragQuad * v * v;
+    a -= PHYS.turnDrag * Math.abs(steer) * v;
+    p.speed = clamp(v + a * dt, 0, PHYS.maxSpeed);
+
+    // Steering, plus gravity swinging the nose toward the fall line.
+    const sf = clamp(v / PHYS.refTopSpeed, 0, 1);
+    p.heading += steer * lerp(PHYS.turnRateLow, PHYS.turnRateHigh, sf) * dt;
+    const gl = Math.hypot(grad.x, grad.z);
+    if (gl > 1e-4) {
+      const fallYaw = Math.atan2(-grad.x, grad.z);
+      p.heading += PHYS.fallLinePull * Math.sin(wrapAngle(fallYaw - p.heading)) * gl * (1 - 0.6 * Math.abs(steer)) * dt;
+    }
+    p.heading = clamp(p.heading, -PHYS.maxHeading, PHYS.maxHeading);
+
+    const vx = Math.sin(p.heading) * p.speed;
+    const vz = -Math.cos(p.heading) * p.speed;
+    const vyGround = grad.x * vx + grad.z * vz;
+
+    if (action) {
+      p.vel.set(vx, vyGround + PHYS.ollieImpulse, vz);
+      p.events.ollie = true;
+      p.setState('air', { ollie: true });
+      return;
+    }
+
+    p.pos.x += vx * dt;
+    p.pos.z += vz * dt;
+    const hNew = hf.height(p.pos.x, p.pos.z);
+    // Where would a free body be? If above the new ground, the ground dropped away: launch.
+    const yBall = p.pos.y + vyGround * dt - 0.5 * g * dt * dt;
+    if (yBall > hNew + PHYS.launchEps) {
+      p.pos.y = yBall;
+      p.vel.set(vx, vyGround - g * dt, vz);
+      p.setState('air', { ollie: false });
+      return;
+    }
+    p.pos.y = hNew;
+    p.vel.set(vx, vyGround, vz);
+    hf.normal(p.pos.x, p.pos.z, p.normal);
+    p.checkObstacles();
+  }
+}

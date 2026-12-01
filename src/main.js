@@ -1,0 +1,74 @@
+// Boot: renderer, quality tier, resize, main loop, adaptive resolution.
+import * as THREE from 'three';
+import './style.css';
+import { detectQuality } from './quality.js';
+import { Input } from './input/input.js';
+import { Game } from './game.js';
+
+const quality = detectQuality();
+const canvas = document.getElementById('game');
+const debug = new URLSearchParams(location.search).has('debug');
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: quality.antialias,
+  powerPreference: 'high-performance',
+  stencil: false,
+});
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = quality.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+renderer.toneMapping = THREE.NoToneMapping;
+
+const input = new Input(canvas);
+const game = new Game(quality, input);
+
+let pixelRatio = quality.pixelRatio;
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(w, h, false);
+  game.resize(w, h, pixelRatio);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', resize);
+resize();
+
+// Adaptive resolution (mobile tier): if frames are consistently slow, step the
+// pixel ratio down. Cheap insurance for the 60 fps target on weaker phones.
+let slowTime = 0;
+let fpsAcc = 0;
+let fpsFrames = 0;
+function adapt(dt) {
+  if (!quality.adaptive) return;
+  if (dt > 1 / 50 && dt < 0.1) slowTime += dt;
+  else slowTime = Math.max(0, slowTime - dt * 0.5);
+  if (slowTime > 2 && pixelRatio > quality.minPixelRatio) {
+    pixelRatio = Math.max(quality.minPixelRatio, pixelRatio - 0.25);
+    slowTime = 0;
+    resize();
+  }
+}
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  game.update(dt);
+  renderer.render(game.scene, game.camera);
+  adapt(dt);
+  if (debug) {
+    fpsAcc += dt;
+    fpsFrames++;
+    if (fpsAcc > 0.5) {
+      const info = renderer.info.render;
+      game.hud.setFps(`${Math.round(fpsFrames / fpsAcc)} fps · ${quality.name} · dpr ${pixelRatio} · ${info.calls} calls · ${(info.triangles / 1000).toFixed(0)}k tris · chunk ${game.terrain.lastBuildMs.toFixed(1)} ms`);
+      fpsAcc = 0;
+      fpsFrames = 0;
+    }
+  }
+});
+
+// Don't count time spent in the background as one giant frame.
+document.addEventListener('visibilitychange', () => clock.getDelta());
+
+if (debug) window.__downhill = { game, renderer, quality };

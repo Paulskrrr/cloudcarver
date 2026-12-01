@@ -1,0 +1,62 @@
+// Quality tier picked once at startup. Override with ?q=low or ?q=high.
+
+const LOW = {
+  name: 'mobile',
+  pixelRatio: 1.5,
+  minPixelRatio: 1.0, // adaptive resolution floor
+  antialias: false,
+  shadowMapSize: 1024,
+  shadowExtent: 16, // half-size of the shadow frustum in metres
+  softShadows: false,
+  terrainSegX: 44,
+  terrainSegZ: 40,
+  terrainCastShadow: false,
+  chunksBehind: 1,
+  chunksAhead: 5,
+  fogNear: 50,
+  fogFar: 260,
+  treesPerChunk: 26,
+  rocksPerChunk: 9,
+  particles: 160,
+  streaks: 36,
+  trailPoints: 160,
+  adaptive: true,
+};
+
+const HIGH = {
+  name: 'desktop',
+  pixelRatio: 2,
+  minPixelRatio: 1.0,
+  antialias: true,
+  shadowMapSize: 2048,
+  shadowExtent: 34,
+  softShadows: true,
+  terrainSegX: 88,
+  terrainSegZ: 64,
+  terrainCastShadow: true,
+  chunksBehind: 1,
+  chunksAhead: 6,
+  fogNear: 70,
+  fogFar: 340,
+  treesPerChunk: 40,
+  rocksPerChunk: 12,
+  particles: 400,
+  streaks: 80,
+  trailPoints: 300,
+  adaptive: false,
+};
+
+export function detectQuality() {
+  const forced = new URLSearchParams(location.search).get('q');
+  let mobile;
+  if (forced === 'low') mobile = true;
+  else if (forced === 'high') mobile = false;
+  else {
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    const touchMac = navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent); // iPadOS
+    mobile = coarse || touchMac || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  }
+  const q = { ...(mobile ? LOW : HIGH) };
+  q.pixelRatio = Math.min(window.devicePixelRatio || 1, q.pixelRatio);
+  return q;
+}

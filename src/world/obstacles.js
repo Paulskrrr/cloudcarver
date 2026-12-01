@@ -1,0 +1,155 @@
+// Trees and rocks: two InstancedMeshes, with a fixed block of instance slots per
+// terrain chunk slot. When the terrain recycles a chunk, its block is rewritten.
+// Collision is circle vs circle in the xz plane, skipped when the rider is above the prop.
+import * as THREE from 'three';
+import { WORLD } from '../config.js';
+import { PALETTE } from '../art/palette.js';
+import { buildRockGeometry, buildTreeGeometry } from '../art/props.js';
+import { lerp, smoothstep } from '../core/math.js';
+import { mulberry32 } from '../core/rng.js';
+
+const STRIDE = 4; // collider: x, z, radius, topY
+
+export class Obstacles {
+  constructor(scene, heightfield, quality, materials) {
+    this.hf = heightfield;
+    this.slots = quality.chunksBehind + 1 + quality.chunksAhead;
+    this.treesPer = quality.treesPerChunk;
+    this.rocksPer = quality.rocksPerChunk;
+    this.L = WORLD.chunkLength;
+
+    this.treeGeo = buildTreeGeometry();
+    this.rockGeo = buildRockGeometry();
+
+    this.trees = new THREE.InstancedMesh(this.treeGeo, materials.tree, this.slots * this.treesPer);
+    this.rocks = new THREE.InstancedMesh(this.rockGeo, materials.rock, this.slots * this.rocksPer);
+    for (const m of [this.trees, this.rocks]) {
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false; // instances span the whole view; one draw call either way
+      scene.add(m);
+    }
+    // Initialise instanceColor buffers
+    const white = new THREE.Color(1, 1, 1);
+    for (let i = 0; i < this.trees.count; i++) this.trees.setColorAt(i, white);
+    for (let i = 0; i < this.rocks.count; i++) this.rocks.setColorAt(i, white);
+
+    this.colliders = [];
+    this.colliderCount = new Int32Array(this.slots);
+    this.slotK = new Int32Array(this.slots).fill(-0x80000000);
+    for (let s = 0; s < this.slots; s++) this.colliders.push(new Float32Array((this.treesPer + this.rocksPer) * STRIDE));
+
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._p = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._e = new THREE.Euler();
+    this._c = new THREE.Color();
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this._rockBase = new THREE.Color(PALETTE.rock);
+  }
+
+  populate(slot, k) {
+    const hf = this.hf;
+    const rng = mulberry32((hf.seed ^ Math.imul(k, 0x9e3779b1)) >>> 0);
+    const col = this.colliders[slot];
+    let n = 0;
+    const d0 = k * this.L;
+    // Difficulty ramps up with distance: more props inside the corridor.
+    const pCorr = lerp(0.1, 0.28, smoothstep(0, 3000, d0));
+
+    for (let i = 0; i < this.treesPer; i++) {
+      const id = slot * this.treesPer + i;
+      const d = d0 + rng() * this.L;
+      const inCorr = rng() < pCorr && d > WORLD.safeStart;
+      const side = rng() < 0.5 ? -1 : 1;
+      const u = inCorr ? (rng() * 2 - 1) * 20 : side * (21 + rng() * rng() * 75);
+      const x = hf.centerX(d) + u;
+      const z = -d;
+      const s = 0.75 + rng() * 0.8;
+      const yaw = rng() * Math.PI * 2;
+      const shade = 0.85 + rng() * 0.3;
+      if (hf.isKeepClear(x, d) || (Math.abs(u) < 12 && d < WORLD.safeStart)) {
+        this.trees.setMatrixAt(id, this._zero);
+        continue;
+      }
+      const y = hf.height(x, z) - 0.25;
+      this._p.set(x, y, z);
+      this._q.setFromEuler(this._e.set(0, yaw, 0));
+      this._s.set(s, s * (0.9 + rng() * 0.3), s);
+      this.trees.setMatrixAt(id, this._m.compose(this._p, this._q, this._s));
+      this.trees.setColorAt(id, this._c.setRGB(shade, shade, shade));
+      col[n * STRIDE] = x;
+      col[n * STRIDE + 1] = z;
+      col[n * STRIDE + 2] = 0.75 * s;
+      col[n * STRIDE + 3] = y + 4.6 * this._s.y;
+      n++;
+    }
+
+    for (let i = 0; i < this.rocksPer; i++) {
+      const id = slot * this.rocksPer + i;
+      const d = d0 + rng() * this.L;
+      const onWall = rng() < 0.3;
+      const u = onWall ? (rng() < 0.5 ? -1 : 1) * (24 + rng() * 50) : (rng() * 2 - 1) * 26;
+      const x = hf.centerX(d) + u;
+      const z = -d;
+      const sx = 0.6 + rng() * 1.2;
+      const sy = sx * (0.5 + rng() * 0.4);
+      const sz = sx * (0.7 + rng() * 0.5);
+      const yaw = rng() * Math.PI * 2;
+      const tone = 0.8 + rng() * 0.4;
+      if (hf.isKeepClear(x, d) || (Math.abs(u) < 14 && d < WORLD.safeStart)) {
+        this.rocks.setMatrixAt(id, this._zero);
+        continue;
+      }
+      const y = hf.height(x, z) - sy * 0.3;
+      this._p.set(x, y, z);
+      this._q.setFromEuler(this._e.set(rng() * 0.3, yaw, rng() * 0.3));
+      this._s.set(sx, sy, sz);
+      this.rocks.setMatrixAt(id, this._m.compose(this._p, this._q, this._s));
+      this.rocks.setColorAt(id, this._c.copy(this._rockBase).multiplyScalar(tone));
+      col[n * STRIDE] = x;
+      col[n * STRIDE + 1] = z;
+      col[n * STRIDE + 2] = Math.max(sx, sz) * 0.8;
+      col[n * STRIDE + 3] = y + sy * 0.85;
+      n++;
+    }
+
+    this.colliderCount[slot] = n;
+    this.slotK[slot] = k;
+    this.trees.instanceMatrix.needsUpdate = true;
+    this.rocks.instanceMatrix.needsUpdate = true;
+    this.trees.instanceColor.needsUpdate = true;
+    this.rocks.instanceColor.needsUpdate = true;
+  }
+
+  /** Returns true if a rider at (x, y, z) with radius r touches a prop. */
+  collide(x, y, z, r) {
+    const k0 = Math.floor(-z / this.L);
+    for (let s = 0; s < this.slots; s++) {
+      const dk = this.slotK[s] - k0;
+      if (dk < -1 || dk > 1) continue;
+      const col = this.colliders[s];
+      const n = this.colliderCount[s];
+      for (let i = 0; i < n; i++) {
+        const o = i * STRIDE;
+        const dx = x - col[o];
+        const dz = z - col[o + 1];
+        const rr = r + col[o + 2];
+        if (dx * dx + dz * dz < rr * rr && y < col[o + 3]) return true;
+      }
+    }
+    return false;
+  }
+
+  dispose() {
+    this.trees.removeFromParent();
+    this.rocks.removeFromParent();
+    this.trees.dispose();
+    this.rocks.dispose();
+    this.treeGeo.dispose();
+    this.rockGeo.dispose();
+  }
+}
+

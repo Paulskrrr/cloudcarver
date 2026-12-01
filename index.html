@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Downhill</title>
+    <meta name="description" content="Endless downhill snowboarding." />
+    <meta name="theme-color" content="#cfe3f3" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Downhill" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <canvas id="game" tabindex="0"></canvas>
+
+    <div id="hud" class="hidden">
+      <div id="hud-dist">0 m</div>
+      <div id="hud-speed">0 km/h</div>
+    </div>
+    <div id="hud-fps"></div>
+
+    <div id="title" class="screen">
+      <div class="panel">
+        <h1 class="logo">Down<span>hill</span></h1>
+        <div id="title-best" class="sub"></div>
+        <div class="cta" data-hint data-keys="Press Space to ride" data-touch="Tap to ride"></div>
+        <div class="hint" data-hint data-keys="A / D or ← → to carve · Space to ollie" data-touch="Drag to carve · Tap to ollie"></div>
+      </div>
+    </div>
+
+    <div id="crash" class="screen hidden">
+      <div class="panel">
+        <div class="sub">Wipeout</div>
+        <div id="crash-dist" class="big">0 m</div>
+        <div id="crash-best" class="sub"></div>
+        <div id="crash-new" class="badge hidden">New best</div>
+        <div class="cta" data-hint data-keys="Space to ride again" data-touch="Tap to ride again"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
