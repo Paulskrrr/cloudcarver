@@ -30,6 +30,7 @@ export class ChaseCamera {
     this.wing = 0;
     this.dive = 0;
     this.rush = 0;
+    this.kick = 0;
     this.t = 0;
     this.look = new THREE.Vector3();
     this.s = { p: new THREE.Vector3(), v: new THREE.Vector3() };
@@ -52,6 +53,7 @@ export class ChaseCamera {
     this.wing = 0;
     this.dive = 0;
     this.rush = 0;
+    this.kick = 0;
     this.computeDesired(ps, 0);
     this.s.p.copy(this._desired);
     this.s.v.set(0, 0, 0);
@@ -92,6 +94,8 @@ export class ChaseCamera {
     this.wing = damp(this.wing, ps.wing, 1.5, dt);
     this.dive = damp(this.dive, ps.prone ? 1 : 0, 1.2, dt);
     this.rush = damp(this.rush, ps.rush, 2.5, dt);
+    if (ps.events.ring) this.kick = 1; // a boost ring: FOV pops wide, then settles
+    this.kick = damp(this.kick, 0, 3.5, dt);
     this.t += dt;
 
     this.computeDesired(ps, sf);
@@ -155,8 +159,9 @@ export class ChaseCamera {
     const rushFov = CAMERA.fovRush * Math.min(1, this.baseFov / CAMERA.fovBase) * this.rush;
     const fov = Math.min(CAMERA.maxFov, this.baseFov + CAMERA.fovBoost * fovSf + rushFov);
     this.fov = damp(this.fov, fov, 3, dt);
-    if (Math.abs(cam.fov - this.fov) > 0.01) {
-      cam.fov = this.fov;
+    const shown = this.fov + 9 * this.kick * this.kick; // the ring pop rides on top, undamped
+    if (Math.abs(cam.fov - shown) > 0.01) {
+      cam.fov = shown;
       cam.updateProjectionMatrix();
     }
   }

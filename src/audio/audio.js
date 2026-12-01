@@ -275,6 +275,7 @@ export class GameAudio {
     if (e.wingOpen) this.snap(t, true);
     if (e.wingClose) this.snap(t, false);
     if (e.nitroStart) this.whoosh(t);
+    if (e.ring) this.ringHit(t);
     if (num(e.nitroGain) > 0) this.chime(t, num(ps.nitro) >= 0.999);
   }
 
@@ -345,6 +346,17 @@ export class GameAudio {
   whoosh(t) {
     this.burst(t, 300, 0.7, 0.7, 0.22, 0.25, 1400);
     this.tone(t, 'sine', 140, 320, 0.4, 0.08);
+  }
+
+  /** Boost ring: a rising rush under a bright three-note sparkle. */
+  ringHit(t) {
+    this.burst(t, 500, 0.8, 0.45, 0.2, 0.05, 3200);
+    this.tone(t, 'sine', 220, 660, 0.3, 0.1);
+    const notes = [784, 1047, 1568];
+    for (let i = 0; i < notes.length; i++) {
+      this.tone(t, 'sine', notes[i], notes[i], 0.35, 0.1, 0.04 + i * 0.06);
+      this.tone(t, 'triangle', notes[i] * 2, notes[i] * 2, 0.18, 0.025, 0.04 + i * 0.06);
+    }
   }
 
   chime(t, full) {

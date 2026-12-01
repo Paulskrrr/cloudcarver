@@ -43,7 +43,7 @@ export class Player {
     this.trickLeft = 0; // s left of the current trick (visual only; holds back the wingsuit)
     this.wingWait = false; // a wing press is waiting for the trick to finish
 
-    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false, wingOpen: false, wingClose: false, proneRise: false, boost: 0, nitroGain: 0, nitroStart: false, trick: '' };
+    this.events = { launched: false, landed: false, landImpact: 0, ollie: false, bumped: false, wingOpen: false, wingClose: false, proneRise: false, boost: 0, nitroGain: 0, nitroStart: false, ring: false, trick: '' };
 
     this.states = {
       ride: new RideState(this),
@@ -131,6 +131,7 @@ export class Player {
     e.boost = 0;
     e.nitroGain = 0;
     e.nitroStart = false;
+    e.ring = false;
     e.trick = '';
   }
 
@@ -196,7 +197,8 @@ export class Player {
         this.events.boost = hs * (k - 1);
       }
     }
-    this.boostTime = Math.max(this.boostTime, PHYS.wingBoostHold);
+    this.boostTime = Math.max(this.boostTime, PHYS.wingBoostHold * 1.5);
+    this.events.ring = true;
   }
 
   /** 0..1: how far the long-run speed-up has come (eased in after rampStart, flat after rampEnd). */

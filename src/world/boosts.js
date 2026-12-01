@@ -9,13 +9,13 @@ import { mulberry32 } from '../core/rng.js';
 const COLOR = 0x4aa8ff;
 const GROUND_R = 3.6; // m
 const AIR_R = 3.2;
-const GROUND_BOOST = 9; // m/s
-const AIR_BOOST = 7;
+const GROUND_BOOST = 16; // m/s
+const AIR_BOOST = 12;
 const REACH = 1.3; // m: rider radius added to the ring's
 const GROUND_CHANCE = 0.3; // per 64 m chunk: roughly one half ring every 200 m
 const AIR_CHANCE = 0.18; // and one air ring every 350 m
 const MIN_D = 140; // m: nothing in the first stretch
-const PULSE = 0.45; // s: collected ring swells and fades
+const PULSE = 0.6; // s: collected ring swells and fades
 
 export class Boosts {
   constructor(scene, heightfield, quality, player) {
@@ -120,9 +120,9 @@ export class Boosts {
           // Collected: swell and fade out.
           u.t += dt;
           const f = Math.min(1, u.t / PULSE);
-          g.scale.setScalar(u.r * (1 + 0.8 * f));
+          g.scale.setScalar(u.r * (1 + 1.6 * f * (2 - f)));
           u.ringMat.opacity = 0.95 * (1 - f);
-          u.discMat.opacity = 0.3 * (1 - f);
+          u.discMat.opacity = 0.55 * (1 - f * f);
           if (f >= 1) g.visible = false;
           continue;
         }

@@ -139,11 +139,11 @@ export class ChargeBurst {
     this.kind[i] = kind;
   }
 
-  burst(ps) {
+  burst(ps, ring = false) {
     const r = this.rand;
-    const gain = ps.events.nitroGain;
+    const gain = ring ? GAIN_MAX : ps.events.nitroGain; // a boost ring is always a big one
     const t = Math.min(1, gain / GAIN_MAX);
-    const full = ps.nitro >= 0.999;
+    const full = ring || ps.nitro >= 0.999;
     const boost = (full ? FULL_BOOST : 1) * (this.mobile ? 0.5 : 1);
     const nRing = Math.round((RING[0] + (RING[1] - RING[0]) * t) * boost);
     const nSpark = Math.round((SPARKS[0] + (SPARKS[1] - SPARKS[0]) * t) * boost);
@@ -194,7 +194,8 @@ export class ChargeBurst {
 
   update(dt, ps) {
     if (ps.events.nitroGain > 0) this.burst(ps);
-    if (this.alive === 0 && ps.events.nitroGain <= 0) {
+    if (ps.events.ring) this.burst(ps, true);
+    if (this.alive === 0 && ps.events.nitroGain <= 0 && !ps.events.ring) {
       this.points.visible = false;
       return;
     }
