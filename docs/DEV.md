@@ -51,7 +51,8 @@ src/
   art/               palette, shared materials (+ Fresnel rim), sky + distant
                      ridgelines, lighting, rider, prop geometry, kicker lip trim
   camera/            spring-damped chase camera (sway, speed FOV, portrait framing)
-  fx/                carve ribbon, snow puffs, wind streaks
+  fx/                carve ribbon, snow puff pool (snowPuffs) + what spawns it
+                     (snowEffects), wind streaks
   input/             keyboard + touch
   ui/                HUD, start screen, settings panel, storage (best + settings)
 ```
@@ -220,6 +221,8 @@ Deviations, on purpose:
 - **Rider look:** the spec asks for a puffy jacket and goggles; the rider is an
   astronaut/snowboarder mix instead (white suit, orange trim, dome helmet with visor,
   life-support pack with hoses, orange board). Wind streaks were in the original brief, so they stay, toned down.
+- **Snow puffs** also appear on ollies, prop brushes and just after take-off, not only
+  on carves and landings (§5).
 - **Snow puffs** have a little cream emissive (0.35): small matte spheres are mostly
   seen from their shaded side and otherwise read as grey gravel.
 - Not yet built from the spec: rails, gates, mustard markers, ice patches (glossy),
@@ -394,6 +397,41 @@ the guard stays because a pine growing out of a rock face's foot looks wrong any
 `npm run sim` (12 x 2.5 km), 2b -> 2c: track rider slowest 54 -> 53 km/h, bumps
 135 -> 139; lazy 44 -> 50, none 51 -> 38 km/h (flat/powder; run-to-run layout noise);
 0 s under 11 km/h for every rider, 0 height steps. 12 x 6 km: no stalls either.
+
+### Session 2d (2026-12-01): effects pass
+Only `src/fx/`, `game.js` wiring and pool sizes in `quality.js` changed.
+
+- **`snowPuffs.js` is now just the pool.** `spawn(x, floor, z, gx, gz, h, ...)`: each
+  puff carries the ground plane it started on and integrates its height above that
+  plane, so spray follows the slope and settles without heightfield calls. Per-puff
+  gravity, drag, squash and start delay; quick swell, then `1 - u^2` down to 0. Puffs
+  shrink out within 1.4-4.2 m of the camera. Live puffs are kept packed, so only they
+  are drawn (an idle pool costs no draw call). The welded icosphere has 42 vertices
+  (was 240) at the same 80 triangles.
+- **`snowEffects.js` decides what spawns** (list it before the pool in `visuals`):
+  carve spray off the active edge (|steer| x speed), ollie pop, a thin shed from the
+  board 0.22-0.75 s into any air, landing ring + billow scaled by `landImpact` and
+  airtime (cliffs), and a contact puff on `bumped`, with snow sliding off pines.
+- **Ground reaction:** looseness = `hf.groundDrag` mapped from groomed (0) to powder
+  (1) drag in `WORLD.grounds`, so retuning drag also retunes spray (and trail width).
+- **Coupling to watch:** events don't say what was bumped, so `findProp` reads
+  `Obstacles.colliders` / `colliderCount` (x, z, radius, topY; stride 4). A collider
+  standing over 2.3 m above the snow counts as a pine. Update it if that layout changes.
+- Carve ribbon: soft edges, eased head, narrowing tail. Wind streaks: feathered at both
+  ends, eased in over ~1 s, fewer of them.
+- Tiers: `particles` 160/400 -> 220/560, `puffDensity` 0.75/1, `streaks` 36/80 -> 28/60.
+
+After rebasing onto the reworked map: landings scale in two tiers (`power` up to
+~9.5 m/s, `huge` from 9.5 to 16.5 m/s: wider, taller burst plus a second ring); a
+`bumped` with no prop nearby is a rock-face glance and gets its own puff; untracked snow
+(`1 - hf.trackWeight`) counts as loose.
+
+`?q=low` at 844x390, scripted 90 s rides (seeds 23757 and 1234, plus one with full-lock
+slaloming and constant ollies), map `c012f52` before -> after the effects: draw calls
+42 max both; triangles avg ~102k -> ~97k, max 108.1k -> 107.3k; peak live puffs 160 of
+160 (pool saturated) -> 150 of 220. All FX updates together went from ~0.003 to
+~0.005 ms/frame on an M-series Mac. Fill cost of the larger puffs on a real phone is not
+measured.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to

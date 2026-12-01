@@ -15,6 +15,7 @@ import { Player } from './player/player.js';
 import { ChaseCamera } from './camera/chaseCamera.js';
 import { CarveTrail } from './fx/carveTrail.js';
 import { SnowPuffs } from './fx/snowPuffs.js';
+import { SnowEffects } from './fx/snowEffects.js';
 import { WindStreaks } from './fx/windStreaks.js';
 import { Hud } from './ui/hud.js';
 import { Settings } from './ui/settings.js';
@@ -44,11 +45,12 @@ export class Game {
     this.player = new Player(this.hf, this.obstacles);
     this.rider = new Rider(scene, this.mats);
     this.chase = new ChaseCamera(this.camera, this.hf);
-    this.trail = new CarveTrail(scene, quality);
-    this.puffs = new SnowPuffs(scene, quality, this.mats);
+    this.trail = new CarveTrail(scene, quality, this.hf);
+    this.puffs = new SnowPuffs(scene, quality, this.mats, this.camera);
+    this.spray = new SnowEffects(this.puffs, this.hf, this.obstacles, quality);
     this.trim = new KickerTrim(scene, this.hf, this.mats);
     this.streaks = new WindStreaks(scene, quality, this.camera);
-    this.visuals = [this.lighting, this.rider, this.trim, this.trail, this.puffs, this.streaks];
+    this.visuals = [this.lighting, this.rider, this.trim, this.trail, this.spray, this.puffs, this.streaks];
 
     this.hud = new Hud();
     this.settings = new Settings((s) => this.hud.applySettings(s));

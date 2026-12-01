@@ -19,8 +19,9 @@ export const LOW = {
   outcropsPerChunk: 4,
   shrubsPerChunk: 8,
   propLod: 0, // 7-sided pines without the underside ring
-  particles: 160,
-  streaks: 36,
+  particles: 220,
+  puffDensity: 0.75, // share of each burst / spray rate that this tier emits
+  streaks: 28,
   trailPoints: 160,
   adaptive: true,
 };
@@ -44,8 +45,9 @@ export const HIGH = {
   outcropsPerChunk: 6,
   shrubsPerChunk: 14,
   propLod: 1,
-  particles: 400,
-  streaks: 80,
+  particles: 560,
+  puffDensity: 1,
+  streaks: 60,
   trailPoints: 300,
   adaptive: false,
 };
