@@ -22,13 +22,14 @@ export class RideState {
     const s = grad.x * ux + grad.z * uz;
     const v = p.speed;
     let a = (-g * s) / (1 + s * s);
-    a -= PHYS.dragLin * v + PHYS.dragQuad * v * v;
+    hf.groundAt(-p.pos.z); // groomed / powder / moguls: subtle drag and grip multipliers
+    a -= (PHYS.dragLin * v + PHYS.dragQuad * v * v) * hf.groundDrag;
     a -= PHYS.turnDrag * Math.abs(steer) * v;
     p.speed = clamp(v + a * dt, 0, PHYS.maxSpeed);
 
     // Steering, plus gravity swinging the nose toward the fall line.
     const sf = clamp(v / PHYS.refTopSpeed, 0, 1);
-    p.heading += steer * lerp(PHYS.turnRateLow, PHYS.turnRateHigh, sf) * dt;
+    p.heading += steer * lerp(PHYS.turnRateLow, PHYS.turnRateHigh, sf) * hf.groundGrip * dt;
     const gl = Math.hypot(grad.x, grad.z);
     if (gl > 1e-4) {
       const fallYaw = Math.atan2(-grad.x, grad.z);

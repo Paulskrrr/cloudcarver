@@ -10,6 +10,7 @@ import { lerp, smoothstep } from '../core/math.js';
 import { mulberry32 } from '../core/rng.js';
 
 const STRIDE = 4; // collider: x, z, radius, topY
+const EDGE = WORLD.chunkWidth / 2 - 6; // keep props on the terrain mesh
 
 export class Obstacles {
   constructor(scene, heightfield, quality, materials) {
@@ -64,9 +65,12 @@ export class Obstacles {
     for (let i = 0; i < this.treesPer; i++) {
       const id = slot * this.treesPer + i;
       const d = d0 + rng() * this.L;
-      const inCorr = rng() < pCorr && d > WORLD.safeStart;
+      // Sections shape the spread: open bowls get scattered pines across the basin,
+      // tight gullies and cruisy flats keep the line cleaner.
+      const W = hf.widthAt(d);
+      const inCorr = rng() < pCorr * hf.propsAt(d) && d > WORLD.safeStart;
       const side = rng() < 0.5 ? -1 : 1;
-      const u = inCorr ? (rng() * 2 - 1) * 20 : side * (21 + rng() * rng() * 75);
+      const u = inCorr ? (rng() * 2 - 1) * 20 * W : side * Math.min(EDGE, Math.max(17, W * 21) + rng() * rng() * 75);
       const x = hf.centerX(d) + u;
       const z = -d;
       const s = 0.75 + rng() * 0.8;
@@ -93,8 +97,9 @@ export class Obstacles {
     for (let i = 0; i < this.rocksPer; i++) {
       const id = slot * this.rocksPer + i;
       const d = d0 + rng() * this.L;
+      const W = hf.widthAt(d);
       const onWall = rng() < 0.3;
-      const u = onWall ? (rng() < 0.5 ? -1 : 1) * (24 + rng() * 50) : (rng() * 2 - 1) * 26;
+      const u = onWall ? (rng() < 0.5 ? -1 : 1) * Math.min(EDGE, W * 24 + rng() * 50) : (rng() * 2 - 1) * 26 * W;
       const x = hf.centerX(d) + u;
       const z = -d;
       const sx = 0.6 + rng() * 1.2;

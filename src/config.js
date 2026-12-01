@@ -29,16 +29,54 @@ export const PHYS = {
 
   // Props never end a run: touching one slides you around it, keeping this much speed.
   deflectKeep: 0.96,
+  wedgeTime: 0.2, // s of continuous contact that counts as wedged between props
+  ghostTime: 0.35, // s the rider then passes through props
 
   riderRadius: 0.4,
 };
 
 export const WORLD = {
   chunkLength: 64, // m along the fall line
-  chunkWidth: 220, // m across
-  slope: 0.3, // base gradient (~17 deg)
-  meander1: 16,
-  meander2: 7,
+  chunkWidth: 220, // m across (the mesh follows the corridor centreline)
+  slope: 0.3, // cruise gradient (~17 deg); the start and everything behind it use this
+  // Corridor centreline: a long sweep + two shorter meanders scaled per section.
+  meanderLong: 30, // m, wavelength ~2.7 km
+  meander1: 18, // m, wavelength ~1.2 km
+  meander2: 8, // m, wavelength ~520 m
+
+  // The run is a seeded sequence of sections, each `sectionLength` long. Neighbours
+  // blend over the first `sectionBlend` m of a section (slope, width, ground...), so
+  // speed changes feel like flow. slope = gradient, width = gully width factor,
+  // wall = wall height factor, meander = curve factor, weight = how often it appears.
+  sectionLength: 280,
+  sectionBlend: 120,
+  sections: {
+    cruise: { slope: 0.3, width: 1.0, wall: 1.0, meander: 1.0, weight: 3 },
+    steep: { slope: 0.4, width: 0.85, wall: 1.15, meander: 0.8, weight: 2 },
+    flat: { slope: 0.17, width: 1.15, wall: 0.85, meander: 0.7, weight: 1.5 },
+    bowl: { slope: 0.25, width: 1.75, wall: 0.8, meander: 0.5, weight: 1.2 },
+    gully: { slope: 0.32, width: 0.62, wall: 1.35, meander: 1.6, weight: 1.5 },
+    cliff: { slope: 0.28, width: 1.0, wall: 1.0, meander: 0.4, weight: 1.1 },
+  },
+  // Ground types, picked per section. noise = lumpiness, ripple = wind ripples (m),
+  // mogul = mogul height (m), rock = rock-band terracing on the walls (0..1),
+  // drag / grip = subtle physics multipliers (drag on speed, grip on turn rate).
+  grounds: {
+    groomed: { noise: 0.35, ripple: 0, mogul: 0, rock: 0.25, drag: 0.93, grip: 1.08, weight: 2 },
+    powder: { noise: 1.15, ripple: 0.16, mogul: 0, rock: 0.3, drag: 1.06, grip: 0.95, weight: 2 },
+    moguls: { noise: 0.7, ripple: 0, mogul: 0.3, rock: 0.25, drag: 1.03, grip: 1.0, weight: 1.2 },
+    rocky: { noise: 1.0, ripple: 0.05, mogul: 0, rock: 0.85, drag: 1.0, grip: 1.0, weight: 1.3 },
+  },
+  // Cliff band: a short rock face, then a landing that follows the flight path of a
+  // rider at `cliffDesignSpeed` (so every slower rider meets it at a shallow angle),
+  // then a long concave run-out back to the section slope. Heights stay continuous.
+  cliffFace: [7, 10], // m drop of the face (min, max)
+  cliffFaceLength: 6, // m along the fall line
+  cliffDesignSpeed: 31, // m/s horizontal
+  cliffLanding: 52, // m of parabolic landing after the lip
+  cliffRunout: 60, // m back to the section slope
+  cliffMinD: 700, // no cliffs before this distance
+
   kickerCell: 220, // at most one kicker per cell (ramp + landing + run-out must fit)
   kickerChance: 0.85,
   kickerSpread: 12, // max lateral offset from corridor centre

@@ -57,6 +57,9 @@ export class Terrain {
     // Height scratch grid with a 1-vertex border so normals are seamless across chunks.
     this.hgrid = new Float32Array((vx + 2) * (vz + 2));
     this.kgrid = new Float32Array((vx + 2) * (vz + 2));
+    // Each row of vertices is centred on the corridor (hf.centerX), so the mesh bends
+    // with the meanders and the walls never run off its edge.
+    this.cx = new Float64Array(vz + 2);
 
     this.chunks = [];
     for (let s = 0; s < this.count; s++) {
@@ -115,12 +118,15 @@ export class Terrain {
     const H = this.hgrid;
     const K = this.kgrid;
 
+    const CX = this.cx;
+
     // 1) Sample heights once per vertex (plus border).
     for (let j = -1; j <= nz + 1; j++) {
       const z = -(d0 + j * dz);
+      const cx = (CX[j + 1] = hf.centerX(d0 + j * dz));
       for (let i = -1; i <= vx; i++) {
         const g = (j + 1) * gw + (i + 1);
-        H[g] = hf.height(xs[i + 1], z);
+        H[g] = hf.height(xs[i + 1] + cx, z);
         K[g] = hf.kickerWeight;
       }
     }
@@ -134,12 +140,16 @@ export class Terrain {
     for (let j = 0; j <= nz; j++) {
       const d = d0 + j * dz;
       const z = -d;
+      const cx = CX[j + 1];
+      const dcx = (CX[j + 2] - CX[j]) / (2 * dz); // slope of the centreline
       for (let i = 0; i < vx; i++) {
         const g = (j + 1) * gw + (i + 1);
-        const x = xs[i + 1];
+        const x = xs[i + 1] + cx;
         const h = H[g];
         const gx = (H[g + 1] - H[g - 1]) / (xs[i + 2] - xs[i]);
-        const gz = -(H[g + gw] - H[g - gw]) / (2 * dz); // dh/dz = -dh/dd
+        // Neighbouring rows are offset by the centreline, so the row difference runs
+        // along (dcx, 1): remove the lateral part to get dh/dd. dh/dz = -dh/dd.
+        const gz = -((H[g + gw] - H[g - gw]) / (2 * dz) - gx * dcx);
         let nxv = -gx, nyv = 1, nzv = -gz;
         const inv = 1 / Math.hypot(nxv, nyv, nzv);
         nxv *= inv; nyv *= inv; nzv *= inv;
