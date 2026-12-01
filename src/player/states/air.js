@@ -2,7 +2,7 @@
 // slope and the impact (speed along the slope normal) only drives landing feedback.
 import * as THREE from 'three';
 import { PHYS } from '../../config.js';
-import { clamp } from '../../core/math.js';
+import { clamp, smoothstep } from '../../core/math.js';
 
 const n = new THREE.Vector3();
 
@@ -14,6 +14,7 @@ export class AirState {
 
   enter(arg) {
     this.ollie = !!(arg && arg.ollie);
+    this.hang = !!(arg && arg.hang);
     this.p.airTime = 0;
     this.announced = false;
   }
@@ -34,7 +35,17 @@ export class AirState {
     p.heading = clamp(Math.atan2(p.vel.x, -p.vel.z) + steer * PHYS.airTurnRate * dt, -PHYS.maxHeading, PHYS.maxHeading);
     p.vel.x = Math.sin(p.heading) * hs;
     p.vel.z = -Math.cos(p.heading) * hs;
-    p.vel.y -= PHYS.g * dt;
+    let g = PHYS.g;
+    if (this.hang && p.airTime > PHYS.hangMax) this.hang = false;
+    if (this.hang) {
+      // Float near the top: relative to the slope underneath, not to the horizon, so a
+      // pop on a steep run hangs at its own apex too.
+      const grad = hf.gradient(p.pos.x, p.pos.z, p._grad);
+      const rel = p.vel.y - (grad.x * p.vel.x + grad.z * p.vel.z);
+      if (rel < -PHYS.hangBand) this.hang = false; // past the top and falling: done floating
+      else g *= 1 - (1 - PHYS.hangGravity) * (1 - smoothstep(0, PHYS.hangBand, Math.abs(rel)));
+    }
+    p.vel.y -= g * dt;
 
     p.pos.addScaledVector(p.vel, dt);
 

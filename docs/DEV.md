@@ -433,6 +433,29 @@ slaloming and constant ollies), map `c012f52` before -> after the effects: draw 
 ~0.005 ms/frame on an M-series Mac. Fill cost of the larger puffs on a real phone is not
 measured.
 
+### Session 2e (2026-12-01): stronger jumps
+Jumps felt weak: at ~95 km/h a kicker gave ~1.0 s of air and a 1.8 m apex, an ollie
+0.75 s and 0.7 m. Now (`PHYS` in `config.js`):
+- `ollieImpulse` 3.8 -> 5.6 m/s.
+- `kickerPop` 3.6 m/s: the rider pops the lip automatically (scaled by how far up the
+  ramp, `kickerWeight`). An ollie off the lip keeps half of it (`ollieKickerPop`).
+- Hang time: on popped airs only, gravity eases to `hangGravity` (55%) near the top of
+  the arc, measured against the slope underneath. It ends once falling faster than
+  `hangBand` relative to the slope or after `hangMax` (1.3 s), so cliff drops keep their
+  plain ballistic path (their landings are shaped to it).
+
+Probe (12 seeds x 2.5 km, track autopilot), before -> after:
+
+| air | air time (median) | apex (median) | impact (median / max) |
+|-----|------------------:|--------------:|----------------------:|
+| kicker | 0.98 -> 1.84 s | 1.8 -> 3.9 m | 5.8 / 10.3 -> 8.2 / 13.7 m/s |
+| kicker + ollie | 1.72 -> 2.54 s | 4.3 -> 7.7 m | 9.2 / 12.2 -> 11.8 / 16.4 m/s |
+| ollie | 0.75 -> 1.29 s | 0.7 -> 1.7 m | 3.7 / 16.8 -> 5.5 / 21.1 m/s |
+
+The ollie maximum is an ollie right at a cliff lip. Landings always stick; the rider's
+crouch and the landing FX clamp their response (0.7 and 16.5 m/s). `npm run sim`:
+no stalls (slowest 50 km/h), cliff landings unchanged (median ~9 m/s).
+
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to
   `MeshStandardMaterial` + ACES (per the spec) makes every pixel more expensive.

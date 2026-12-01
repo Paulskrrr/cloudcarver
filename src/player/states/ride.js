@@ -64,26 +64,34 @@ export class RideState {
     const vyGround = grad.x * vx + grad.z * vz;
 
     if (action) {
-      p.vel.set(vx, vyGround + PHYS.ollieImpulse, vz);
+      hf.height(p.pos.x, p.pos.z); // sets kickerWeight: an ollie off the lip stacks with its pop
+      p.vel.set(vx, vyGround + PHYS.ollieImpulse + PHYS.ollieKickerPop * this.kickerPop(hf.kickerWeight), vz);
       p.events.ollie = true;
-      p.setState('air', { ollie: true });
+      p.setState('air', { ollie: true, hang: true });
       return;
     }
 
     p.pos.x += vx * dt;
     p.pos.z += vz * dt;
     const hNew = hf.height(p.pos.x, p.pos.z);
+    const kw = hf.kickerWeight; // just past the lip this is still ~1
     // Where would a free body be? If above the new ground, the ground dropped away: launch.
     const yBall = p.pos.y + vyGround * dt - 0.5 * g * dt * dt;
     if (yBall > hNew + PHYS.launchEps) {
       p.pos.y = yBall;
-      p.vel.set(vx, vyGround - g * dt, vz);
-      p.setState('air', { ollie: false });
+      const pop = this.kickerPop(kw);
+      p.vel.set(vx, vyGround - g * dt + pop, vz);
+      p.setState('air', { ollie: false, hang: pop > 0 });
       return;
     }
     p.pos.y = hNew;
     p.vel.set(vx, vyGround, vz);
     if (p.deflectOffProps()) p.pos.y = hf.height(p.pos.x, p.pos.z);
     hf.normal(p.pos.x, p.pos.z, p.normal);
+  }
+
+  /** Extra vertical speed for leaving a kicker, by how far up the ramp we are (0..1). */
+  kickerPop(weight) {
+    return PHYS.kickerPop * smoothstep(0.55, 0.9, weight);
   }
 }

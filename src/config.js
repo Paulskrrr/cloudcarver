@@ -22,7 +22,15 @@ export const PHYS = {
 
   // Air
   launchEps: 0.002, // m the ballistic path must clear the ground by to go airborne
-  ollieImpulse: 3.8, // m/s added to vertical speed
+  ollieImpulse: 5.6, // m/s added to vertical speed (~1.6 m pop on flat ground)
+  kickerPop: 3.6, // m/s extra vertical when leaving a kicker lip (the rider pops it)
+  // Hang time: on popped airs (ollies, kickers) gravity eases off near the top of the
+  // arc, where the vertical speed relative to the slope below is small. Cliff drops keep
+  // full gravity: their landings are shaped to the plain ballistic path.
+  hangGravity: 0.55, // share of g at the very top of the arc
+  hangBand: 3, // m/s of relative vertical speed over which gravity returns to full
+  hangMax: 1.3, // s: the hang is for the first arc only, never a whole cliff drop
+  ollieKickerPop: 0.5, // share of the kicker pop kept when you also ollie off the lip
   airTurnRate: 0.6,
   airDrag: 0.0009,
   landingRetention: 0.97,
