@@ -1,6 +1,8 @@
 // Landmarks: rare one-off set pieces. A chairlift with moving chairs, a wooden ski hut,
 // a chapel, an igloo, snowmen, a parked groomer, a cairn with prayer flags, a lookout
-// tower, a rock arch over the track and a hot-air balloon.
+// tower, a rock arch over the track and a hot-air balloon. Further down, specials unlock
+// with distance (WORLD.landmarkUnlockD): a plane wreck (1 km), an observatory (5 km),
+// mammoth bones (10 km), a stone circle (15 km) and a crashed saucer (20 km).
 //
 // At most one per terrain chunk, rolled from the chunk's own seeded RNG (separate from
 // the props' stream, so trees and rocks keep their layout). Each piece validates its
@@ -16,7 +18,7 @@
 // ?lm=<type> forces that type in every chunk where it fits (for looking at one).
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
-import { ARCH, buildLandmarkKits, LIFT } from '../art/landmarks.js';
+import { ARCH, buildLandmarkKits, HENGE, LIFT } from '../art/landmarks.js';
 import { mulberry32 } from '../core/rng.js';
 import { TAU } from '../core/math.js';
 
@@ -42,7 +44,14 @@ export class Landmarks {
     this.L = WORLD.chunkLength;
     this.obs = obstacles;
     this.forced = forcedType();
-    this.total = TYPES.reduce((a, t) => a + WORLD.landmarkWeights[t], 0);
+    // One pool per unlock tier, sorted by unlock distance: a chunk uses the last tier it has
+    // reached. Built once, so populate() allocates nothing.
+    const unlock = (t) => WORLD.landmarkUnlockD[t] || 0;
+    const tiers = [...new Set(TYPES.map(unlock))].sort((a, b) => a - b);
+    this.pools = tiers.map((d) => {
+      const types = TYPES.filter((t) => unlock(t) <= d);
+      return { d, types, total: types.reduce((a, t) => a + WORLD.landmarkWeights[t], 0) };
+    });
 
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     this.kits = {};
@@ -93,8 +102,10 @@ export class Landmarks {
       const rng = mulberry32((this.hf.seed ^ Math.imul(k + 7, 0x632be5ab)) >>> 0);
       let type = null;
       if (rng() < WORLD.landmarkChance) {
-        let r = rng() * this.total;
-        for (const t of TYPES) {
+        // Only types unlocked by this distance take part; the roll is over their weights.
+        const pool = this._pool(d0);
+        let r = rng() * pool.total;
+        for (const t of pool.types) {
           type = t;
           r -= WORLD.landmarkWeights[t];
           if (r <= 0) break;
@@ -109,6 +120,13 @@ export class Landmarks {
       for (let s = 0; s < this.slots && !any; s++) any = kit.used[s] > 0;
       kit.mesh.visible = any;
     }
+  }
+
+  /** The weighted pool of landmark types unlocked at distance d. */
+  _pool(d) {
+    let p = this.pools[0];
+    for (const q of this.pools) if (q.d <= d) p = q;
+    return p;
   }
 
   /** True if a prop of radius r at (x, z) would intrude on this chunk's landmark. */
@@ -483,6 +501,128 @@ export class Landmarks {
         this._ex(hx, hz, hx, hz, 2.5);
       }
       this._ex(x, -ds[0], x, -ds[3], 4.5);
+      return true;
+    }
+    return false;
+  }
+
+  // --- distance-gated specials (WORLD.landmarkUnlockD) -----------------------------------
+
+  /**
+   * Pitch and roll that sit a piece of half-length hz and half-width hx on the ground at
+   * (x, z) turned by yaw, and the mean ground height under it. Fills and returns this._tilt.
+   */
+  _seat(x, z, yaw, hx, hz) {
+    const hf = this.hf;
+    const [fx, fz] = this._w(x, z, yaw, 0, hz);
+    const [bx, bz] = this._w(x, z, yaw, 0, -hz);
+    const [rx, rz] = this._w(x, z, yaw, hx, 0);
+    const [lx, lz] = this._w(x, z, yaw, -hx, 0);
+    const hF = hf.height(fx, fz), hB = hf.height(bx, bz), hR = hf.height(rx, rz), hL = hf.height(lx, lz);
+    const t = this._tilt || (this._tilt = { pitch: 0, roll: 0, y: 0 });
+    t.pitch = -Math.atan2(hF - hB, 2 * hz);
+    t.roll = Math.atan2(hR - hL, 2 * hx);
+    t.y = (hF + hB + hR + hL + hf.height(x, z)) / 5;
+    return t;
+  }
+
+  /** Collider at local (lx, lz) of a piece at (x, z) turned by yaw. */
+  _colAt(x, z, yaw, lx, lz, r, top) {
+    const [cx, cz] = this._w(x, z, yaw, lx, lz);
+    this._col(cx, cz, r, top);
+  }
+
+  /** From 1 km: an old bush plane, down for years, half under the snow. */
+  _wreck(rng, d0) {
+    const f = this._find(rng, d0, TRACK + 12, TRACK + 36, 7.5, 7.0); // tilts to the ground
+    if (!f) return false;
+    const yaw = rng() * TAU;
+    const t = this._seat(f.x, f.z, yaw, 6, 6);
+    const y = t.y - 0.2;
+    this._put('wreck', f.x, y, f.z, yaw, t.pitch, t.roll);
+    for (const lz of [0, 3, 6]) this._colAt(f.x, f.z, yaw, 0, lz, 1.5, y + 2.3);
+    this._colAt(f.x, f.z, yaw, 1.6, -6.4, 1.5, y + 3.0);
+    for (const lx of [-4, -7]) this._colAt(f.x, f.z, yaw, lx, 2.9, 1.1, y + 1.0);
+    this._colAt(f.x, f.z, yaw, 6.2, -1.2, 1.9, y + 1.1);
+    this._ex(f.x, f.z, f.x, f.z, 9.5);
+    return true;
+  }
+
+  /** From 5 km: an observatory dome, slit open, with a lit annex and a radio mast. */
+  _observatory(rng, d0) {
+    const f = this._find(rng, d0, TRACK + 16, TRACK + 42, 5.5, 3.4);
+    if (!f) return false;
+    const yaw = this._face(f.side, rng);
+    const y = f.hi + 0.05;
+    this._put('observatory', f.x, y, f.z, yaw);
+    this._put('observatoryGlow', f.x, y, f.z, yaw);
+    this._col(f.x, f.z, 3.7, y + 7.0);
+    this._colAt(f.x, f.z, yaw, -5.3, 0, 2.5, y + 3.4);
+    this._ex(f.x, f.z, f.x, f.z, 9.5);
+    return true;
+  }
+
+  /** From 10 km: mammoth bones being dug out of the snow. */
+  _mammoth(rng, d0) {
+    const f = this._find(rng, d0, TRACK + 9, TRACK + 32, 7.5, 6.5); // tilts to the ground
+    if (!f) return false;
+    const yaw = rng() * TAU;
+    const t = this._seat(f.x, f.z, yaw, 4, 6);
+    const y = t.y - 0.15;
+    this._put('mammoth', f.x, y, f.z, yaw, t.pitch, t.roll);
+    this._put('mammothGlow', f.x, y, f.z, yaw, t.pitch, t.roll);
+    this._colAt(f.x, f.z, yaw, 0, 4.7, 1.5, y + 2.4);
+    for (const lx of [-1.8, 1.8]) this._colAt(f.x, f.z, yaw, lx, 8.0, 0.9, y + 3.0);
+    for (const lz of [1.0, -2.6]) this._colAt(f.x, f.z, yaw, 0, lz, 2.0, y + 2.5);
+    this._colAt(f.x, f.z, yaw, -4.8, 3.2, 0.8, y + 0.9);
+    this._ex(f.x, f.z, f.x, f.z, 9);
+    return true;
+  }
+
+  /** From 15 km: a ring of standing stones with glowing runes. Rideable through. */
+  _henge(rng, d0) {
+    // Stones reach 2.5 m into the snow and the ring leans with the slope (half of it, so
+    // the stones still stand nearly upright): it sits on fairly steep ground.
+    const f = this._find(rng, d0, TRACK + 12, TRACK + 34, HENGE.radius + 1.5, 7.0);
+    if (!f) return false;
+    const yaw = this._face(f.side, rng);
+    const t = this._seat(f.x, f.z, yaw, HENGE.radius, HENGE.radius);
+    const pitch = t.pitch * 0.5, roll = t.roll * 0.5;
+    const y = t.y - 0.1;
+    this._put('henge', f.x, y, f.z, yaw, pitch, roll);
+    this._put('hengeRunes', f.x, y, f.z, yaw, pitch, roll);
+    for (let i = 0; i < HENGE.stones; i++) {
+      const a = (i / HENGE.stones) * TAU;
+      const [sx, sz] = this._w(f.x, f.z, yaw, Math.sin(a) * HENGE.radius, Math.cos(a) * HENGE.radius);
+      this._col(sx, sz, 1.0, this.hf.height(sx, sz) + 3.5);
+    }
+    this._col(f.x, f.z, 1.6, y + 0.8);
+    this._ex(f.x, f.z, f.x, f.z, HENGE.radius + 2.5);
+    return true;
+  }
+
+  /** From 20 km: a crashed flying saucer at the end of the furrow it ploughed downhill. */
+  _saucer(rng, d0) {
+    const hf = this.hf;
+    for (let tries = 0; tries < 4; tries++) {
+      const f = this._find(rng, d0, TRACK + 12, TRACK + 38, 6, 4.0, 6);
+      if (!f) return false;
+      // Nose (+z) downhill along the track's direction, furrow (-z) uphill behind it.
+      const yaw = Math.atan2(this._slope(f.d), -1) + (rng() - 0.5) * 0.5;
+      let ok = true;
+      for (let lz = -11; lz <= 5 && ok; lz += 2) {
+        const [px, pz] = this._w(f.x, f.z, yaw, 0, lz);
+        if (Math.abs(px - hf.centerX(-pz)) < TRACK + 5 || Math.abs(px - hf.valleyX(-pz)) > EDGE - 5) ok = false;
+      }
+      if (!ok) continue;
+      const t = this._seat(f.x, f.z, yaw, 4, 4);
+      const y = t.y - 0.1;
+      this._put('saucer', f.x, y, f.z, yaw, t.pitch, t.roll);
+      this._put('saucerLights', f.x, y, f.z, yaw, t.pitch, t.roll);
+      this._col(f.x, f.z, 4.6, y + 1.9);
+      this._colAt(f.x, f.z, yaw, 1.1, -4.6, 0.5, y + 2.4);
+      const [ex, ez] = this._w(f.x, f.z, yaw, 0, -9);
+      this._ex(f.x, f.z, ex, ez, 5);
       return true;
     }
     return false;

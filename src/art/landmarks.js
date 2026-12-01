@@ -34,6 +34,10 @@ const TRUNK = C(PALETTE.trunk);
 const VISOR = C(PALETTE.visor);
 const BLADE = C(PALETTE.riderSuitShade);
 const GLOW = C(PALETTE.glow);
+const HULL = C(PALETTE.hull);
+const HULL_PAINT = C(PALETTE.hullPaint);
+const RUST = C(PALETTE.rust);
+const BONE = C(PALETTE.bone);
 
 /** Chairlift dimensions shared with the placer (world/landmarks.js). */
 export const LIFT = {
@@ -477,6 +481,335 @@ function buildChair() {
   return done(p);
 }
 
+// --- distance-gated specials --------------------------------------------------------
+
+/** A snow drift: a flattened, shade-mottled ellipsoid (mostly below its centre's snow). */
+function drift(sx, sy, sz, x, y, z, ry = 0, seed = 1) {
+  const g = new THREE.SphereGeometry(1, 12, 7).scale(sx, sy, sz);
+  return paint(xf(g, { ry, x, y, z }), (f, c, n) => SNOW.clone().lerp(SHADE, (n.y > 0.5 ? 0.02 : 0.16) + 0.12 * hash3(seed, f, 7)));
+}
+
+/**
+ * Weathered metal: snow where the face points up, rust patches, a faded livery stripe
+ * around height stripeY (if given), and per-face tone so the panels read.
+ */
+function weathered(seed, stripeY, snowY = 0.62) {
+  return (f, c, n) => {
+    if (n.y > snowY) return SNOW.clone().lerp(SHADE, 0.1 * hash3(seed, f, 1));
+    if (hash3(seed, f, 2) < 0.15) return RUST.clone().multiplyScalar(0.88 + 0.22 * hash3(seed, f, 3));
+    if (stripeY !== undefined && Math.abs(c.y - stripeY) < 0.2) return HULL_PAINT.clone().multiplyScalar(0.9 + 0.15 * hash3(seed, f, 5));
+    return HULL.clone().multiplyScalar(0.9 + 0.14 * hash3(seed, f, 4));
+  };
+}
+
+/** Apply a rotation (z, x, y order) and offset to a list of finished parts, in place. */
+function moveAll(parts, o) {
+  for (const g of parts) xf(g, o);
+  return parts;
+}
+
+/**
+ * Crashed bush plane, down for years: the forward fuselage half sunk in the snow nose
+ * first, one wing still on (tip buried), the other torn off and lying apart, the tail
+ * section broken away behind, a bent propeller. Snow drifts bank against all of it.
+ * Nose toward +z; ~17 m long overall, ~16 m wide.
+ */
+function buildWreck() {
+  const p = [];
+  // Forward fuselage: z -1.5 .. 6.0, nose dipping into the snow.
+  const fy = 0.5;
+  p.push(paint(xf(new THREE.CylinderGeometry(1.15, 1.3, 7.5, 12), { rx: Math.PI / 2 + 0.07, y: fy, z: 2.25 }), weathered(11, fy + 0.15)));
+  // Torn rear edge: a ragged dark ring where the tail broke off.
+  p.push(paint(xf(new THREE.CylinderGeometry(1.2, 1.2, 0.12, 12), { rx: Math.PI / 2, y: fy + 0.25, z: -1.5 }), (f) => (hash3(12, f, 1) < 0.5 ? DARK : RUST)));
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.3;
+    const len = 0.35 + 0.5 * hash3(13, i, 0);
+    p.push(box(0.35, 0.05, len, HULL, { rx: 0.4 * (hash3(13, i, 1) - 0.5), ry: a * 0.2, x: Math.cos(a) * 1.18, y: fy + 0.25 + Math.sin(a) * 1.18, z: -1.5 - len / 2 }));
+  }
+  // Engine cowling, crumpled into the snow, and a bent three-blade prop.
+  p.push(cyl(1.0, 1.15, 1.1, 12, weathered(14, undefined, 0.7), { rx: Math.PI / 2 + 0.12, y: fy - 0.25, z: 6.4 }));
+  p.push(cyl(0.95, 0.95, 0.12, 12, DARK, { rx: Math.PI / 2 + 0.12, y: fy - 0.32, z: 6.98 }));
+  p.push(cone(0.32, 0.6, 8, RUST, { rx: Math.PI / 2 + 0.12, y: fy - 0.33, z: 7.3 }));
+  // Blades at 120 deg; one straight, two bent back where they hit the ground.
+  const hub = [0, fy - 0.33, 7.15];
+  for (const [a, bend] of [[0.4, 0], [2.5, -0.9], [-2.3, 0.6]]) {
+    p.push(box(0.28, 1.6, 0.08, STEEL, { rx: bend, rz: a, x: hub[0] - Math.sin(a) * 0.8, y: hub[1] + Math.cos(a) * 0.8, z: hub[2] + Math.abs(bend) * 0.3 }));
+  }
+  // Cockpit: dark broken windscreen, a snow-filled frame, cabin windows down each side.
+  p.push(box(1.5, 0.55, 0.9, DARK, { rx: -0.5, y: fy + 1.2, z: 4.6 }));
+  p.push(box(1.35, 0.2, 0.7, SNOW, { rx: -0.5, y: fy + 1.35, z: 4.45 }));
+  for (const sd of [-1, 1]) for (const z of [0.0, 1.1, 2.2, 3.3]) p.push(box(0.08, 0.38, 0.5, DARK, { x: sd * 1.21, y: fy + 0.55, z }));
+  // A drift of snow along the top of the fuselage.
+  p.push(drift(0.95, 0.35, 3.4, 0, fy + 1.15, 1.8, 0, 15));
+  // Left wing, still attached: dips toward its tip, which is under the snow.
+  p.push(paint(xf(new THREE.BoxGeometry(7.6, 0.24, 2.3), { rz: 0.11, x: -4.9, y: fy + 0.05, z: 2.9 }), weathered(16, undefined, 0.55)));
+  p.push(box(7.0, 0.26, 2.0, SNOW, { rz: 0.11, x: -4.7, y: fy + 0.27, z: 2.9 }));
+  p.push(box(1.4, 0.26, 0.5, HULL_PAINT, { rz: 0.11, x: -7.6, y: fy - 0.2, z: 2.0 }));
+  // Strut from the wing to the fuselage belly.
+  p.push(rod([-1.0, fy - 0.6, 2.9], [-4.2, fy + 0.4, 2.9], 0.06, STEEL, 4));
+  // Right wing root: a torn stub.
+  p.push(box(1.4, 0.24, 2.2, HULL, { rz: -0.05, x: 1.9, y: fy + 0.12, z: 2.9 }));
+  p.push(box(0.12, 0.3, 2.2, RUST, { x: 2.6, y: fy + 0.1, z: 2.9 }));
+  // The torn-off right wing, lying apart, one edge dug in.
+  const wing = [
+    paint(new THREE.BoxGeometry(6.2, 0.24, 2.3), weathered(17, undefined, 0.55)),
+    box(5.6, 0.24, 2.0, SNOW, { y: 0.22 }),
+    box(1.3, 0.26, 0.6, HULL_PAINT, { x: 2.4, y: 0.02, z: -0.75 }),
+  ];
+  p.push(...moveAll(wing, { rz: -0.22, rx: 0.08, ry: 0.55, x: 6.2, y: 0.05, z: -1.2 }));
+  // Tail section, broken away and lying 3 m behind, rolled onto its side a little.
+  const tail = [
+    paint(xf(new THREE.CylinderGeometry(0.5, 1.05, 4.6, 10), { rx: -Math.PI / 2 }), weathered(18, 0.15)),
+    paint(xf(new THREE.CylinderGeometry(1.08, 1.08, 0.1, 10), { rx: Math.PI / 2, z: 2.3 }), (f) => (hash3(19, f, 1) < 0.5 ? DARK : RUST)),
+    paint(xf(gable(2.6, 2.3, 0.14, HULL, {}), { x: 0, y: 0.35, z: -2.0, ry: Math.PI / 2 }), weathered(20, undefined, 0.8)),
+    box(0.16, 0.7, 1.0, HULL_PAINT, { y: 1.5, z: -2.55 }),
+    paint(new THREE.BoxGeometry(4.0, 0.14, 1.2).translate(0, 0.25, -2.1), weathered(21, undefined, 0.55)),
+    box(3.6, 0.16, 1.0, SNOW, { y: 0.4, z: -2.1 }),
+  ];
+  p.push(...moveAll(tail, { rz: 0.32, ry: 0.42, x: 1.6, y: 0.45, z: -6.6 }));
+  // Debris: a cabin door flat in the snow, a strut, a wheel.
+  p.push(box(0.9, 0.08, 1.4, HULL, { ry: 0.8, rx: 0.1, x: -3.4, y: 0.05, z: -2.8 }));
+  p.push(box(0.8, 0.1, 1.2, SNOW, { ry: 0.8, rx: 0.1, x: -3.35, y: 0.12, z: -2.75 }));
+  p.push(rod([3.5, -0.4, 5.4], [4.1, 0.9, 6.0], 0.07, STEEL, 4));
+  p.push(paint(xf(new THREE.TorusGeometry(0.42, 0.17, 6, 12), { ry: 0.6, x: 4.15, y: 0.95, z: 6.05 }), DARK));
+  // Drifts banked against everything (they also fill under it on a slope).
+  p.push(drift(2.0, 1.0, 4.2, 1.8, -0.15, 2.0, 0.05, 22));
+  p.push(drift(2.0, 1.1, 3.5, -1.7, -0.1, 0.8, -0.1, 23));
+  p.push(drift(2.4, 1.2, 1.8, 0, -0.3, 7.4, 0, 24));
+  p.push(drift(3.5, 0.6, 1.5, -7.5, -0.15, 2.6, 0.2, 25));
+  p.push(drift(2.6, 0.7, 2.2, 6.6, -0.35, -1.5, 0.5, 26));
+  p.push(drift(2.4, 1.0, 3.2, 1.2, -0.2, -6.4, 0.4, 27));
+  p.push(drift(1.4, 0.6, 2.0, 0.3, -0.1, -1.9, 0, 28));
+  return done(p);
+}
+
+/**
+ * Mountain observatory: a plaster drum under a steel dome whose slit stands open with
+ * the telescope looking out, a flat-roofed annex with lit windows, a radio mast + dish.
+ */
+function buildObservatory() {
+  const p = [];
+  const g = [];
+  const R = 3.3, H = 3.4;
+  p.push(cyl(R + 0.4, R + 0.5, 5.0, 18, STONE, { y: -2.4 }));
+  p.push(cyl(R, R, H, 18, PLASTER, { y: H / 2 }));
+  p.push(cyl(R + 0.08, R + 0.08, 0.35, 18, STONE, { y: 0.18 }));
+  p.push(cyl(R + 0.15, R + 0.15, 0.25, 18, WOOD_D, { y: H }));
+  // Dome with a slit facing +z (the gap is centred on +z: phi measured from +z... toward +x).
+  const DOME = STEEL.clone().lerp(PLASTER, 0.55);
+  const slit = 0.55;
+  const dome = new THREE.SphereGeometry(R + 0.1, 22, 9, slit / 2, Math.PI * 2 - slit, 0, Math.PI / 2);
+  // SphereGeometry's phi starts at -x... rotate so the gap faces +z.
+  p.push(paint(xf(dome, { ry: Math.PI / 2, y: H + 0.1 }), (f, c, n) => (n.y > 0.72 ? SNOW : DOME.clone().multiplyScalar(0.93 + 0.1 * hash3(30, f, 1)))));
+  p.push(paint(xf(new THREE.SphereGeometry(R - 0.1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), { y: H + 0.1 }), DARK));
+  // Slit shutters' rails, and the telescope leaning out of the slit.
+  for (const sd of [-1, 1]) {
+    const a = slit / 2 + 0.02;
+    for (let i = 0; i < 6; i++) {
+      const e0 = (i / 6) * (Math.PI / 2), e1 = ((i + 1) / 6) * (Math.PI / 2);
+      const pt = (e) => [sd * Math.sin(a) * (R + 0.16) * Math.cos(e), H + 0.1 + (R + 0.16) * Math.sin(e), Math.cos(a) * (R + 0.16) * Math.cos(e)];
+      p.push(rod(pt(e0), pt(e1), 0.09, MUSTARD, 4));
+    }
+  }
+  p.push(cyl(0.55, 0.55, 0.6, 10, STEEL, { y: H + 0.5 }));
+  p.push(rod([0, H + 1.0, -0.6], [0, H + 3.2, 2.9], 0.5, PLASTER, 12));
+  p.push(cyl(0.56, 0.56, 0.35, 12, CORAL, { rx: Math.atan2(3.5, 2.2), y: H + 2.95, z: 2.5 }));
+  p.push(cyl(0.52, 0.52, 0.06, 12, VISOR, { rx: Math.atan2(3.5, 2.2), y: H + 3.22, z: 2.92 }));
+  // Door and two lit windows on the drum.
+  p.push(box(1.1, 2.0, 0.2, WOOD_D, { y: 1.0, z: R + 0.02 }));
+  for (const a of [-0.9, 0.9]) {
+    p.push(box(0.85, 0.85, 0.2, WOOD_D, { ry: a, x: Math.sin(a) * R, y: 2.1, z: Math.cos(a) * R }));
+    g.push(box(0.62, 0.62, 0.1, GLOW, { ry: a, x: Math.sin(a) * (R + 0.08), y: 2.1, z: Math.cos(a) * (R + 0.08) }));
+  }
+  // Annex on the left: flat roof under deep snow, a long lit window.
+  const ax = -R - 2.0;
+  p.push(box(4.2, 6.4, 4.2, STONE, { x: ax, y: -3.1 })); // the annex can stand lower down a slope
+  p.push(box(3.8, 2.6, 3.8, PLASTER, { x: ax, y: 1.3 }));
+  p.push(box(4.2, 0.25, 4.2, WOOD_D, { x: ax, y: 2.7 }));
+  p.push(box(4.0, 0.5, 4.0, SNOW, { x: ax, y: 3.05 }));
+  p.push(cyl(0.25, 0.25, 4.0, 8, SNOW_EDGE, { rx: Math.PI / 2, x: ax - 2.0, y: 2.9 }));
+  p.push(box(2.6, 0.9, 0.12, WOOD_D, { x: ax, y: 1.6, z: 1.92 }));
+  g.push(box(2.3, 0.65, 0.06, GLOW, { x: ax, y: 1.6, z: 1.98 }));
+  p.push(box(2.7, 0.12, 0.35, SNOW, { x: ax, y: 1.12, z: 2.0 }));
+  // Radio mast on the annex roof: banded pole, a dish aimed at the sky, guy wires.
+  const mx = ax - 0.8, mz = -0.8;
+  for (let i = 0; i < 5; i++) p.push(cyl(0.09, 0.09, 1.2, 6, i % 2 ? CORAL : PLASTER, { x: mx, y: 3.3 + i * 1.2 + 0.6, z: mz }));
+  p.push(ball(0.16, CORAL, { x: mx, y: 9.4, z: mz }, 6, 4));
+  p.push(paint(xf(new THREE.SphereGeometry(1.0, 12, 4, 0, Math.PI * 2, 0, 1.0), { rx: Math.PI, rz: 0.7, x: mx + 0.5, y: 5.2, z: mz }), (f, c, n) => (n.y > 0.5 ? SNOW : PLASTER)));
+  for (const [gx, gz] of [[-1.8, -1.8], [1.6, -1.8], [-1.8, 1.6]]) p.push(rod([mx, 8.0, mz], [ax + gx, 3.3, gz], 0.015, DARK, 3));
+  return { body: done(p), glow: done(g) };
+}
+
+/** A tusk: a tapering curve of rods from the skull, up and around. */
+function tusk(parts, sd, x0, y0, z0) {
+  let prev = [x0, y0, z0];
+  for (let i = 1; i <= 8; i++) {
+    const t = i / 8;
+    const a = t * 2.4;
+    const pt = [x0 + sd * (1.2 * t + 0.7 * Math.sin(a)), y0 - 0.8 * Math.sin(a) + 2.3 * t * t, z0 + 3.4 * Math.sin(a * 0.75)];
+    parts.push(rod(prev, pt, 0.3 - 0.22 * t, BONE, 7));
+    prev = pt;
+  }
+}
+
+/**
+ * Mammoth bones being dug out of the snow: the skull with its long curved tusks, a
+ * spine and arching ribs rising out of a trench, and the dig around it (stakes, string,
+ * a crate with a lantern, a shovel and a pick). Head toward +z; ~13 m long.
+ */
+function buildMammoth() {
+  const p = [];
+  const g = [];
+  const boneTone = (seed) => (f, c, n) => (n.y > 0.8 ? SNOW : BONE.clone().multiplyScalar(0.88 + 0.14 * hash3(seed, f, 1)));
+  // Skull: a domed brow over a heavy jaw, dark eye sockets.
+  p.push(paint(xf(new THREE.SphereGeometry(1.2, 12, 8).scale(1.0, 1.05, 1.15), { y: 1.1, z: 4.4 }), boneTone(40)));
+  p.push(paint(xf(new THREE.SphereGeometry(0.8, 10, 6).scale(1.1, 0.8, 1.0), { y: 0.45, z: 5.2 }), boneTone(41)));
+  for (const sd of [-1, 1]) {
+    p.push(ball(0.22, DARK, { x: sd * 0.62, y: 1.35, z: 5.25 }, 6, 4));
+    tusk(p, sd, sd * 0.45, 0.55, 5.6);
+  }
+  // Spine: a row of vertebrae dipping into the snow at the hips.
+  const spineY = (z) => 2.1 - 0.02 * (z - 2) * (z - 2) - (z < -4 ? (-4 - z) * 0.45 : 0);
+  for (let z = 3.0; z > -7.5; z -= 0.75) {
+    const y = spineY(z);
+    p.push(paint(xf(new THREE.DodecahedronGeometry(0.27), { y, z }), boneTone(42)));
+    p.push(cone(0.1, 0.45, 5, BONE, { rx: -0.35, y: y + 0.38, z: z - 0.08 }));
+  }
+  // Ribs: half-hoops off the spine, shrinking toward the hips, sinking into the snow.
+  for (let i = 0; i < 7; i++) {
+    const z = 2.2 - i * 1.05;
+    const y = spineY(z);
+    const r = 1.9 - i * 0.13;
+    const rib = new THREE.TorusGeometry(r, 0.13, 5, 12, Math.PI * 1.15);
+    p.push(paint(xf(rib, { rz: -0.075 * Math.PI, y: y - r, z }), boneTone(43 + i)));
+  }
+  // A leg bone and a shoulder blade lying out where they were dug free.
+  p.push(rod([2.6, 0.1, 1.5], [4.3, 0.25, -0.6], 0.22, BONE, 7));
+  for (const e of [[2.6, 0.1, 1.5], [4.3, 0.25, -0.6]]) p.push(ball(0.33, BONE, { x: e[0], y: e[1], z: e[2] }, 8, 5));
+  p.push(paint(xf(new THREE.CylinderGeometry(0.9, 0.2, 1.6, 6).scale(1, 1, 0.18), { rz: Math.PI / 2 - 0.15, ry: 0.4, x: -3.0, y: 0.15, z: 1.0 }), boneTone(51)));
+  // The trench's spoil heaps along both sides.
+  for (const sd of [-1, 1]) {
+    p.push(drift(1.3, 0.7, 6.5, sd * 3.0, -0.1, -1.6, sd * 0.05, 52 + sd));
+    p.push(drift(1.6, 0.9, 1.6, sd * 1.6, -0.2, 6.4, 0, 54 + sd));
+  }
+  p.push(drift(2.6, 1.3, 2.6, 0, -0.5, -7.5, 0, 56));
+  // Survey stakes around the dig, joined by string, with mustard flags.
+  const stakes = [[-4.2, 6.5], [4.2, 6.5], [4.5, -2.0], [4.0, -8.5], [-4.0, -8.5], [-4.5, -2.0]];
+  for (let i = 0; i < stakes.length; i++) {
+    const [x, z] = stakes[i];
+    p.push(rod([x, -1.2, z], [x, 1.2, z], 0.05, WOOD, 4));
+    p.push(tri([x, 1.15, z], [x, 0.85, z], [x + 0.4, 1.0, z + 0.05], MUSTARD));
+    const [nx, nz] = stakes[(i + 1) % stakes.length];
+    p.push(rod([x, 0.95, z], [nx, 0.95, nz], 0.012, CORAL, 3));
+  }
+  // Crate with a lantern; shovel and pick stuck in the snow.
+  p.push(box(1.1, 0.8, 0.8, WOOD, { ry: 0.3, x: -4.8, y: 0.2, z: 3.2 }));
+  p.push(box(1.12, 0.12, 0.82, SNOW, { ry: 0.3, x: -4.8, y: 0.66, z: 3.2 }));
+  p.push(box(0.3, 0.06, 0.3, DARK, { x: -4.7, y: 0.75, z: 3.2 }));
+  g.push(box(0.2, 0.3, 0.2, GLOW, { x: -4.7, y: 0.93, z: 3.2 }));
+  p.push(box(0.3, 0.06, 0.3, DARK, { x: -4.7, y: 1.11, z: 3.2 }));
+  p.push(rod([3.4, -0.3, 3.5], [3.7, 1.4, 3.3], 0.04, WOOD, 4));
+  p.push(box(0.3, 0.4, 0.05, STEEL, { rz: -0.17, x: 3.38, y: -0.1, z: 3.5 }));
+  p.push(rod([-2.2, -0.2, -6.0], [-2.6, 1.1, -5.6], 0.04, WOOD, 4));
+  p.push(rod([-2.9, 1.0, -5.9], [-2.2, 1.15, -5.3], 0.05, STEEL, 4));
+  return { body: done(p), glow: done(g) };
+}
+
+/** Standing-stone circle: eight snow-capped slabs (radius 8 m) round a low altar. */
+export const HENGE = { radius: 8, stones: 8 };
+function buildHenge() {
+  const parts = [];
+  for (let i = 0; i < HENGE.stones; i++) {
+    const a = (i / HENGE.stones) * Math.PI * 2;
+    // From 2.5 m under the snow up to 3.2-4.3 m; the lintel pair stands tallest.
+    const top = i < 2 ? 4.3 : 3.2 + 0.9 * hash3(70, i, 0);
+    const h = (top + 2.5) / 2;
+    const piece = rockPiece(1, 70 + i, 0.18, 0.9, h, 0.55, 0, top - h, 0, (hash3(71, i, 0) - 0.5) * 0.06);
+    piece.rotateY(a); // wide across the ring, thin radially
+    piece.translate(Math.sin(a) * HENGE.radius, 0, Math.cos(a) * HENGE.radius);
+    parts.push(piece);
+  }
+  // A lintel across the pair facing +z (a doorway onto the track side).
+  const lint = rockPiece(1, 79, 0.18, 3.6, 0.5, 0.75, 0, 0, 0, 0);
+  const la = Math.PI / HENGE.stones; // halfway between stones 0 and 1
+  lint.rotateY(la);
+  lint.translate(Math.sin(la) * HENGE.radius * Math.cos(la), 4.55, Math.cos(la) * HENGE.radius * Math.cos(la));
+  parts.push(lint);
+  parts.push(rockPiece(1, 80, 0.15, 1.6, 1.2, 1.0, 0, -0.5, 0, 0));
+  const rock = mergeGeometries(parts);
+  for (const q of parts) q.dispose();
+  rock.computeVertexNormals();
+  const body = paint(rock, (f, c, n) => {
+    if (n.y > 0.6) return SNOW.clone().lerp(SHADE, 0.12 * hash3(81, f, 1));
+    return SLATE.clone().lerp(STONE, 0.3 * hash3(82, f, 3)).multiplyScalar(0.86 + 0.22 * hash3(82, f, 2));
+  });
+  // Runes: small cyan marks on each stone's inner face, and a crystal on the altar.
+  const runes = [];
+  for (let i = 0; i < HENGE.stones; i++) {
+    const a = (i / HENGE.stones) * Math.PI * 2;
+    const r = HENGE.radius - 0.66;
+    const x = Math.sin(a) * r, z = Math.cos(a) * r;
+    const k = Math.floor(hash3(83, i, 0) * 3);
+    const y0 = 1.6;
+    runes.push(box(0.09, 0.8, 0.06, CYAN, { ry: a, x, y: y0, z }));
+    if (k === 0) runes.push(box(0.4, 0.08, 0.06, CYAN, { ry: a, x, y: y0 + 0.2, z }));
+    else if (k === 1) runes.push(box(0.4, 0.08, 0.06, CYAN, { ry: a, rz: 0.7, x, y: y0 - 0.1, z }));
+    else runes.push(box(0.08, 0.35, 0.06, CYAN, { ry: a, rz: 0.6, x: x + Math.cos(a) * 0.15, y: y0 + 0.25, z: z - Math.sin(a) * 0.15 }));
+  }
+  runes.push(paint(xf(new THREE.OctahedronGeometry(0.4).scale(1, 1.8, 1), { ry: 0.4, y: 1.25 }), CYAN));
+  return { body, runes: done(runes) };
+}
+
+/**
+ * A crashed flying saucer, slid in from uphill and stuck nose-down in its own furrow:
+ * a hull disc with a glass dome, a ring of cyan lights, one landing leg snapped up.
+ * Tilted forward (+z) about 0.3 rad. ~9 m across.
+ */
+function buildSaucer() {
+  const p = [];
+  const lights = [];
+  const prof = [[0.01, -0.9], [1.6, -0.85], [3.2, -0.55], [4.4, -0.12], [4.6, 0.05], [4.3, 0.25], [3.2, 0.55], [2.0, 0.8]];
+  const hull = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 28);
+  const tilt = { rx: 0.3, y: 0.6 };
+  p.push(paint(xf(hull, tilt), (f, c, n) => {
+    // Fresh-ish crash: only a dusting of snow on the flattest panels, so the metal reads.
+    if (n.y > 0.9 && hash3(90, f, 3) < 0.45) return SNOW.clone().lerp(SHADE, 0.1 * hash3(90, f, 1));
+    const a = Math.atan2(c.z, c.x);
+    const panel = Math.floor(((a + Math.PI) / (Math.PI * 2)) * 14) % 2;
+    return HULL.clone().lerp(STEEL, panel ? 0.25 : 0.05).multiplyScalar(0.94 + 0.08 * hash3(91, f, 2));
+  }));
+  p.push(paint(xf(new THREE.SphereGeometry(1.9, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.75, 0), tilt), (f, c, n) => (n.y > 0.85 ? SNOW : VISOR)));
+  p.push(cyl(2.05, 2.05, 0.18, 20, STEEL, { ...tilt, y: 0.6 + 0.75 * Math.cos(0.3), z: 0.75 * Math.sin(0.3) }));
+  // Rim lights: a ring of small cyan pods (a few broken dark).
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const g = new THREE.SphereGeometry(0.17, 6, 4).translate(Math.cos(a) * 4.55, 0.07, Math.sin(a) * 4.55);
+    if (hash3(92, i, 0) < 0.2) p.push(paint(xf(g, tilt), DARK));
+    else lights.push(paint(xf(g, tilt), CYAN));
+  }
+  // Landing legs: two folded under, one snapped and sticking up behind.
+  for (const a of [2.2, -2.2]) {
+    const leg = [rod([Math.cos(a) * 2.2, -0.75, Math.sin(a) * 2.2], [Math.cos(a) * 3.0, -1.6, Math.sin(a) * 3.0], 0.12, STEEL, 5)];
+    p.push(...moveAll(leg, tilt));
+  }
+  p.push(rod([0.4, 0.2, -3.6], [1.1, 2.0, -4.6], 0.12, STEEL, 5));
+  p.push(cyl(0.45, 0.45, 0.12, 10, STEEL, { rx: 0.9, rz: -0.3, x: 1.15, y: 2.05, z: -4.65 }));
+  // Furrow ploughed uphill (+z is downhill-facing front; the furrow runs back along -z).
+  // Kept short and low: the piece is seated on the ground under its hull only.
+  for (const sd of [-1, 1]) {
+    p.push(drift(1.4, 0.6, 3.6, sd * 3.7, -0.35, -5.5, sd * 0.06, 93 + sd));
+  }
+  p.push(drift(3.8, 1.1, 1.6, 0, -0.55, 4.0, 0, 96));
+  p.push(drift(1.8, 0.7, 1.8, -3.6, -0.2, 2.4, 0, 97));
+  p.push(drift(1.6, 0.6, 1.6, 3.7, -0.2, 2.2, 0, 98));
+  // Debris behind it: hull plates.
+  for (const [x, z, ry] of [[-1.4, -6.5, 0.4], [1.8, -8.0, -0.7], [-0.4, -9.5, 1.2]]) {
+    p.push(box(1.1, 0.08, 0.8, HULL, { ry, rx: 0.15, x, y: 0.05, z }));
+    p.push(box(0.9, 0.1, 0.6, SNOW, { ry, rx: 0.15, x, y: 0.12, z }));
+  }
+  return { body: done(p), lights: done(lights) };
+}
+
 /**
  * All landmark kits: { name: { geo, mat, per, shadow } }. `mat` names a shared material
  * (materials.js), `per` is the instance block size per chunk slot.
@@ -486,6 +819,10 @@ export function buildLandmarkKits() {
   const chapel = buildChapel();
   const cat = buildSnowcat();
   const station = buildLiftStation();
+  const obs = buildObservatory();
+  const mam = buildMammoth();
+  const henge = buildHenge();
+  const ufo = buildSaucer();
   return {
     hut: { geo: hut.body, mat: 'tree', per: 1, shadow: true },
     hutGlow: { geo: hut.glow, mat: 'glow', per: 1, shadow: false },
@@ -504,5 +841,14 @@ export function buildLandmarkKits() {
     liftGlow: { geo: station.glow, mat: 'glow', per: 2, shadow: false },
     liftCable: { geo: buildCable(), mat: 'tree', per: 6, shadow: false },
     liftChair: { geo: buildChair(), mat: 'tree', per: 14, shadow: true },
+    wreck: { geo: buildWreck(), mat: 'tree', per: 1, shadow: true },
+    observatory: { geo: obs.body, mat: 'tree', per: 1, shadow: true },
+    observatoryGlow: { geo: obs.glow, mat: 'glow', per: 1, shadow: false },
+    mammoth: { geo: mam.body, mat: 'tree', per: 1, shadow: true },
+    mammothGlow: { geo: mam.glow, mat: 'glow', per: 1, shadow: false },
+    henge: { geo: henge.body, mat: 'rock', per: 1, shadow: true },
+    hengeRunes: { geo: henge.runes, mat: 'trim', per: 1, shadow: false },
+    saucer: { geo: ufo.body, mat: 'tree', per: 1, shadow: true },
+    saucerLights: { geo: ufo.lights, mat: 'trim', per: 1, shadow: false },
   };
 }

@@ -46,6 +46,11 @@ export const PALETTE = {
   plaster: 0xf1e7da, // chapel walls, balloon cream gores
   steel: 0x7b7f9e, // lift towers and chairs
   glow: 0xffc27a, // lit windows, headlights
+  // Distance-gated specials.
+  hull: 0xc4c7da, // weathered aluminium (plane wreck, saucer)
+  hullPaint: 0xd98f7e, // sun-faded red livery stripe
+  rust: 0xa66f5a, // corrosion patches
+  bone: 0xeadfc8, // mammoth bones
 };
 
 export const LIGHT = {

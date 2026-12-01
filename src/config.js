@@ -253,7 +253,14 @@ export const WORLD = {
   // A roll whose piece finds no valid spot in the chunk leaves it empty.
   landmarkChance: 0.22,
   landmarkMinD: 220, // m: none in the first stretch
-  landmarkWeights: { lift: 1.5, hut: 1.5, chapel: 1, igloo: 1, snowman: 1, snowcat: 1, cairn: 1, watchtower: 1, arch: 0.9, balloon: 1 },
+  landmarkWeights: {
+    lift: 1.5, hut: 1.5, chapel: 1, igloo: 1, snowman: 1, snowcat: 1, cairn: 1, watchtower: 1, arch: 0.9, balloon: 1,
+    wreck: 1, observatory: 1, mammoth: 1, henge: 1, saucer: 1,
+  },
+  // Distance-gated specials: a type joins the weighted roll only in chunks from this
+  // distance on (m). It is not placed at the threshold, it just becomes possible there and
+  // keeps its normal odds after. Types not listed are available from landmarkMinD.
+  landmarkUnlockD: { wreck: 1000, observatory: 5000, mammoth: 10000, henge: 15000, saucer: 20000 },
 };
 
 export const CAMERA = {
