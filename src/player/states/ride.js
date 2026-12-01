@@ -21,7 +21,7 @@ export class RideState {
     const uz = -Math.cos(p.heading);
     const s = grad.x * ux + grad.z * uz;
     const v = p.speed;
-    let a = (-g * s) / (1 + s * s);
+    let a = (-g * PHYS.slopeGain * s) / (1 + s * s);
     hf.groundAt(-p.pos.z); // groomed / powder / moguls: subtle drag and grip multipliers
     // W tucks (less drag), S brakes (extra deceleration that fades out at low speed).
     const tuck = Math.max(0, p.fwd);

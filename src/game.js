@@ -7,7 +7,6 @@ import { createMaterials, disposeMaterials } from './art/materials.js';
 import { Sky } from './art/sky.js';
 import { Lighting } from './art/lighting.js';
 import { Rider } from './art/rider.js';
-import { KickerTrim } from './art/kickerTrim.js';
 import { Heightfield } from './world/heightfield.js';
 import { Terrain } from './world/terrain.js';
 import { Obstacles } from './world/obstacles.js';
@@ -49,10 +48,9 @@ export class Game {
     this.trail = new CarveTrail(scene, quality, this.hf);
     this.puffs = new SnowPuffs(scene, quality, this.mats, this.camera);
     this.spray = new SnowEffects(this.puffs, this.hf, this.obstacles, quality);
-    this.trim = new KickerTrim(scene, this.hf, this.mats);
     this.streaks = new WindStreaks(scene, quality, this.camera);
     this.wingTrails = new WingTrails(scene, this.rider, this.camera); // after the rider: reads its wing tips
-    this.visuals = [this.obstacles.landmarks, this.lighting, this.rider, this.trim, this.trail, this.spray, this.puffs, this.streaks, this.wingTrails];
+    this.visuals = [this.obstacles.landmarks, this.lighting, this.rider, this.trail, this.spray, this.puffs, this.streaks, this.wingTrails];
 
     this.hud = new Hud();
     this.hud.bindWing(() => input.pressWing());

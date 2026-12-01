@@ -813,17 +813,6 @@ export class Heightfield {
     return false;
   }
 
-  /** Lip of the kicker in cell k (for the cyan edge trim), or null. */
-  kickerLip(k, out) {
-    const i = this._kicker(k);
-    if (!this.kOn[i]) return null;
-    const d = this.kD0[i] + this.kLen[i];
-    out.x = this.centerX(d) + this.kU[i];
-    out.z = -d;
-    out.halfWidth = this.kHW[i] - 1.2;
-    return out;
-  }
-
   /** Next kicker ahead of d (for the autopilot in scripts/sim.mjs and future UI hints). */
   nextKicker(d, out) {
     for (let k = Math.floor(d / KC); k < Math.floor(d / KC) + 3; k++) {

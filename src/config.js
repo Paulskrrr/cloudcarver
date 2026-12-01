@@ -18,6 +18,9 @@ export const PHYS = {
   brakeDecel: 7, // m/s^2 at full brake
   brakeFloor: [4, 10], // m/s: brake fades in between these speeds
   startSpeed: 7,
+  // Slope gravity gain while riding: > 1 makes downhill pull harder and climbs (banks,
+  // rollers, run-outs) bleed speed faster than plain g * sin(slope). Playtest: 1 felt flat.
+  slopeGain: 1.2,
 
   // Steering
   turnRateLow: 2.1, // rad/s at low speed

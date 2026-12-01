@@ -54,8 +54,7 @@ src/
                      (landIfDown and the glider forces glide(), shared with wingsuit)
     states/wingsuit.js  gliding: lift + drag ~ v^2, steer turns the flight path
   art/               palette, shared materials (+ Fresnel rim), sky + distant
-                     ridgelines, lighting, rider, prop + landmark geometry, kicker
-                     lip trim
+                     ridgelines, lighting, rider, prop + landmark geometry
   camera/            spring-damped chase camera (sway, speed FOV, portrait framing)
   fx/                carve ribbon, snow puff pool (snowPuffs) + what spawns it
                      (snowEffects), wind streaks, wingtip light trails (wingTrails)
@@ -688,6 +687,13 @@ failed to leave. Two causes, two fixes:
   pointing downhill, so it always leads out. Normal riding never gets this slow.
 - Check: a rider dropped at 2 m/s into every closed dip of 12 seeds x 3 km, three
   headings each: 102 dips, 0 stuck (before: 15 of 27 at 6 seeds).
+
+### Session 2h, playtest follow-up
+- **Slope gravity gain** `slopeGain` 1.2 in `ride.js`: downhill pulls harder, climbs
+  (banks, rollers, run-outs) bleed speed faster. Sim: average 90 -> 98 km/h, slowest
+  48 -> 58 km/h, airs 90 -> 122 (track rider), max landing impact 14.8 -> 16-18 m/s.
+- **Kicker lip trim removed** (`art/kickerTrim.js` and `hf.kickerLip`): the cyan edge
+  line read as detached from the ramp. Kickers are just the coral ramp now.
 
 ### Not verified
 - **Landmarks on phones:** up to ~1.3k triangles each, most kits hidden most of the
