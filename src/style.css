@@ -383,6 +383,20 @@ body {
   transform: scale(0.94);
 }
 
+/* The glyph says what a press does next: wingsuit on the board, board in the wingsuit. */
+#wing-btn .icon-board,
+#wing-btn.on .icon-wing {
+  display: none;
+}
+
+#wing-btn.on .icon-board {
+  display: block;
+}
+
+#wing-btn .icon-board path {
+  stroke: var(--accent); /* bindings, cut out of the light deck */
+}
+
 /* Hidden but keeps its space, so the remaining HUD item doesn't jump sides. */
 .invisible {
   visibility: hidden;

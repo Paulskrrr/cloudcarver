@@ -3,7 +3,6 @@
 // No tone mapping here: three.js mixes fog in after tone mapping, so the horizon must
 // output the raw fog colour for distant terrain to dissolve into the sky seamlessly.
 import * as THREE from 'three';
-import { UNTONE, UNTONE_GLSL } from './untone.js';
 import { PALETTE, LIGHT } from './palette.js';
 import { buildRidges } from './ridges.js';
 
@@ -17,7 +16,6 @@ const vert = /* glsl */ `
 `;
 
 const frag = /* glsl */ `
-  ${UNTONE_GLSL}
   uniform vec3 uZenith;
   uniform vec3 uMid;
   uniform vec3 uHorizon;
@@ -31,7 +29,7 @@ const frag = /* glsl */ `
     col = mix(col, uZenith, smoothstep(0.22, 0.75, h));
     float s = max(dot(d, uSunDir), 0.0);
     col += uSun * (pow(s, 900.0) * 0.9 + pow(s, 16.0) * 0.16);
-    gl_FragColor = vec4(untoneIfBlurring(col), 1.0);
+    gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -43,7 +41,6 @@ export class Sky {
       vertexShader: vert,
       fragmentShader: frag,
       uniforms: {
-        ...UNTONE,
         uZenith: { value: new THREE.Color(PALETTE.skyZenith) },
         uMid: { value: new THREE.Color(PALETTE.skyMid) },
         uHorizon: { value: new THREE.Color(PALETTE.skyHorizon) },

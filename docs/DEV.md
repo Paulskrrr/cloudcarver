@@ -308,6 +308,7 @@ are unchanged).
 - Gear button on the title screen (only between rides, never mid-run) opens a
   Settings panel with "Show distance" and "Show speed" switches. Stored in
   localStorage under `cloudcarver.settings`; missing keys fall back to defaults.
+  Distance and speed are off by default (a saved choice wins).
 - While the panel is open the game ignores Space / taps, and focus sits on "Done", so
   Space closes the panel rather than flipping a switch or starting the ride.
 - Hidden HUD items use `visibility: hidden`, so the other item keeps its corner.
@@ -716,12 +717,13 @@ failed to leave. Two causes, two fixes:
 
 ### Session 2i, playtest follow-up
 - **Sky washing out in the board dive** (and any time past ~108 km/h): the speed blur
-  renders into a target, where three.js skips tone mapping, and its pass then applies
-  ACES to the whole frame, so the sky, the ridges and the fog colour (never tone mapped
-  on the direct path) went pale. `art/untone.js` holds the exact inverse of three's ACES:
-  while the blur renders, the sky and ridge shaders and the fog colour go through it
-  first. Measured: sky and horizon pixels are now identical on both paths; part-fogged
-  terrain differs a little (fog mixes before ACES there, after it on the direct path).
+  renders into a target, where three.js skips tone mapping. First fixed by pre-inverting
+  the sky and fog colours, which left part-fogged terrain changing colour at each switch
+  (replaced 2026-12-01: the target is now flagged `isXRRenderTarget` with an sRGB
+  colour space, so three draws it exactly like the screen and the blur pass only copies).
+- **Far chunks built late** (2026-12-01): `Terrain.update`'s alternating search stopped
+  after `count` steps, so chunks appeared 192 m (mobile) / 256 m (desktop) ahead.
+- **Adaptive resolution** now resizes before drawing (a resize clears the canvas).
 - **Three kicker sizes** (`WORLD.kickerSizes`): small 7-9 m / lip 0.10-0.14, medium
   11-14 m / 0.17-0.22, large 16-20 m / 0.24-0.30, wider as they grow; the backside drop
   scales with height. Peak air above the snow, no ollie: ~2.5 / 4 / 7.4 m (an ollie at

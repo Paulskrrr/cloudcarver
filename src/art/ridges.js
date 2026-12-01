@@ -6,7 +6,6 @@
 // colour, so it melts into the fogged end of the slope; crests pick up a lilac (far) or
 // periwinkle (near) tint, a little lighter toward the sun. One draw call, 1k triangles.
 import * as THREE from 'three';
-import { UNTONE, UNTONE_GLSL } from './untone.js';
 import { PALETTE, LIGHT } from './palette.js';
 import { hash3 } from '../core/rng.js';
 
@@ -28,7 +27,6 @@ const vert = /* glsl */ `
 `;
 
 const frag = /* glsl */ `
-  ${UNTONE_GLSL}
   uniform vec3 uHorizon;
   uniform vec3 uFar;
   uniform vec3 uNear;
@@ -46,7 +44,7 @@ const frag = /* glsl */ `
     // The sun side of the sky reads warmer and lighter.
     float sun = max(dot(normalize(vDir.xz), normalize(uSunDir.xz)), 0.0);
     col = mix(col, uLit, sun * sun * 0.25 * a);
-    gl_FragColor = vec4(untoneIfBlurring(col), 1.0);
+    gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -101,7 +99,6 @@ export function buildRidges(radius) {
     vertexShader: vert,
     fragmentShader: frag,
     uniforms: {
-      ...UNTONE,
       uHorizon: { value: new THREE.Color(PALETTE.skyHorizon) },
       uFar: { value: new THREE.Color(PALETTE.skyMid) },
       uNear: { value: new THREE.Color(PALETTE.snowShade) },
