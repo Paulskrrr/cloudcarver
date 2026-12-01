@@ -16,8 +16,9 @@ const LOW = {
   fogFar: 280, // FogExp2 reaches ~98% here (must stay inside the chunks ahead)
   treesPerChunk: 26,
   rocksPerChunk: 9,
-  particles: 160,
-  streaks: 36,
+  particles: 220,
+  puffDensity: 0.75, // share of each burst / spray rate that this tier emits
+  streaks: 28,
   trailPoints: 160,
   adaptive: true,
 };
@@ -38,8 +39,9 @@ const HIGH = {
   fogFar: 360,
   treesPerChunk: 40,
   rocksPerChunk: 12,
-  particles: 400,
-  streaks: 80,
+  particles: 560,
+  puffDensity: 1,
+  streaks: 60,
   trailPoints: 300,
   adaptive: false,
 };

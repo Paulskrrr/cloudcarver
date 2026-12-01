@@ -1,15 +1,18 @@
 // Wind streaks: thin lines parked in the world ahead of the camera, stretched along
 // the direction of travel. Visible only at speed. Fixed pool, respawned when passed.
+// Each streak is two segments (tail, middle, head) with only the middle opaque, so it
+// feathers out at both ends, and the whole layer breathes in and out slowly.
 import * as THREE from 'three';
-import { clamp, smoothstep } from '../core/math.js';
+import { clamp, damp, smoothstep } from '../core/math.js';
 
 export class WindStreaks {
   constructor(scene, quality, camera) {
     this.n = quality.streaks;
     this.camera = camera;
     this.anchor = new Float32Array(this.n * 3);
-    this.pos = new Float32Array(this.n * 6);
-    this.col = new Float32Array(this.n * 8);
+    this.pos = new Float32Array(this.n * 12); // 4 vertices: tail-mid, mid-head
+    this.col = new Float32Array(this.n * 16).fill(1); // white; only alpha changes
+    for (let i = 3; i < this.col.length; i += 4) this.col[i] = 0;
     this.geometry = new THREE.BufferGeometry();
     this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.colAttr = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
@@ -21,10 +24,12 @@ export class WindStreaks {
     scene.add(this.lines);
     this._f = new THREE.Vector3();
     this.ready = false;
+    this.strength = 0;
   }
 
   reset() {
     this.ready = false;
+    this.strength = 0;
   }
 
   respawn(i, near) {
@@ -49,27 +54,29 @@ export class WindStreaks {
       for (let i = 0; i < this.n; i++) this.respawn(i, true);
       this.ready = true;
     }
-    const strength = smoothstep(0.55, 1.0, ps.speedFrac) * 0.45; // subtle: a calm game
-    this.lines.visible = strength > 0.01;
+    // Subtle (a calm game), and eased over about a second so it never snaps on.
+    const target = smoothstep(0.6, 1.05, ps.speedFrac) * 0.55;
+    this.strength = damp(this.strength, target, 1.8, dt);
+    this.lines.visible = this.strength > 0.01;
     if (!this.lines.visible) return;
 
-    const len = 0.8 + ps.speed * 0.12;
+    const len = 1.2 + ps.speed * 0.13;
     const vy = clamp(ps.velocity.y / Math.max(ps.speed, 1), -1, 1);
     for (let i = 0; i < this.n; i++) {
       const o = i * 3;
       const ahead = (this.anchor[o] - cam.x) * f.x + (this.anchor[o + 2] - cam.z) * f.z;
       if (ahead < 1) this.respawn(i, false);
       const ax = this.anchor[o], ay = this.anchor[o + 1], az = this.anchor[o + 2];
-      const p = i * 6;
-      this.pos[p] = ax; this.pos[p + 1] = ay; this.pos[p + 2] = az;
-      this.pos[p + 3] = ax - f.x * len; this.pos[p + 4] = ay - vy * len; this.pos[p + 5] = az - f.z * len;
-      // Fade in with distance so streaks don't pop.
-      const a = strength * (1 - smoothstep(25, 55, ahead));
-      const c = i * 8;
-      this.col[c] = this.col[c + 1] = this.col[c + 2] = 1;
-      this.col[c + 3] = 0;
-      this.col[c + 4] = this.col[c + 5] = this.col[c + 6] = 1;
-      this.col[c + 7] = a;
+      const mx = ax - f.x * len * 0.5, my = ay - vy * len * 0.5, mz = az - f.z * len * 0.5;
+      const p = i * 12;
+      const pos = this.pos;
+      pos[p] = ax; pos[p + 1] = ay; pos[p + 2] = az;
+      pos[p + 3] = pos[p + 6] = mx; pos[p + 4] = pos[p + 7] = my; pos[p + 5] = pos[p + 8] = mz;
+      pos[p + 9] = ax - f.x * len; pos[p + 10] = ay - vy * len; pos[p + 11] = az - f.z * len;
+      // Fade in far ahead and out again close by, so streaks never pop.
+      const a = this.strength * (1 - smoothstep(25, 55, ahead)) * smoothstep(1, 9, ahead);
+      const c = i * 16;
+      this.col[c + 7] = this.col[c + 11] = a;
     }
     this.posAttr.needsUpdate = this.colAttr.needsUpdate = true;
   }

@@ -1,35 +1,51 @@
 // §5 carve ribbon (#C5D1F5, opacity 0.45) emitted from the board's active edge.
 // A ribbon in a fixed ring buffer of points. Each new point writes two
 // vertices and patches six indices; the oldest quad is overwritten in place.
-// Fades by distance travelled in the shader, so nothing is rewritten as it ages.
+// Fades by distance travelled in the shader, so nothing is rewritten as it ages: soft
+// across its width, eased in just behind the board, and narrowing to nothing at the tail.
 import * as THREE from 'three';
 import { PALETTE } from '../art/palette.js';
+import { WORLD } from '../config.js';
+import { clamp } from '../core/math.js';
 
 const SPACING = 0.6; // m between points
 const FADE = 70; // m until fully faded
+const DRY = WORLD.grounds.groomed.drag;
+const DEEP = WORLD.grounds.powder.drag;
 
 const vert = /* glsl */ `
   attribute float aDist;
   uniform float uDist;
   uniform float uFade;
+  attribute float aSide;
   varying float vFade;
+  varying float vSide;
+  varying float vHead;
   void main() {
-    vFade = clamp(1.0 - (uDist - aDist) / uFade, 0.0, 1.0);
+    float age = uDist - aDist;
+    vFade = clamp(1.0 - age / uFade, 0.0, 1.0);
+    vHead = smoothstep(0.0, 2.5, age);
+    vSide = aSide;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 const frag = /* glsl */ `
   uniform vec3 uColor;
   varying float vFade;
+  varying float vSide;
+  varying float vHead;
   void main() {
-    gl_FragColor = vec4(uColor, 0.45 * vFade);
+    float edge = 1.0 - smoothstep(0.45, 1.0, abs(vSide));
+    float tail = vFade * vFade * (3.0 - 2.0 * vFade);
+    gl_FragColor = vec4(uColor, 0.45 * tail * edge * (0.35 + 0.65 * vHead));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
 export class CarveTrail {
-  constructor(scene, quality) {
+  constructor(scene, quality, heightfield) {
+    this.hf = heightfield;
     this.n = quality.trailPoints;
     this.pos = new Float32Array(this.n * 6);
     this.dist = new Float32Array(this.n * 2);
@@ -41,6 +57,9 @@ export class CarveTrail {
     this.geometry.setAttribute('position', this.posAttr);
     this.geometry.setAttribute('aDist', this.distAttr);
     this.geometry.setIndex(this.idxAttr);
+    const side = new Float32Array(this.n * 2);
+    for (let i = 0; i < side.length; i++) side[i] = i & 1 ? 1 : -1;
+    this.geometry.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
     this.material = new THREE.ShaderMaterial({
       vertexShader: vert,
       fragmentShader: frag,
@@ -96,8 +115,11 @@ export class CarveTrail {
     this._last.copy(p);
 
     // Ribbon hugs the active edge: it shifts to the inside of the turn and widens a
-    // little as the carve deepens.
-    const half = 0.1 + Math.abs(ps.steer) * 0.08;
+    // little as the carve deepens; loose snow leaves a broader track than groomed. (The
+    // soft edges eat into the width, hence the generous half-width.)
+    this.hf.groundAt(-p.z);
+    const loose = clamp((this.hf.groundDrag - DRY) / (DEEP - DRY), 0, 1);
+    const half = (0.14 + Math.abs(ps.steer) * 0.1) * (0.9 + 0.35 * loose);
     const off = ps.steer * 0.12;
     const cx = Math.cos(ps.heading);
     const cz = Math.sin(ps.heading);

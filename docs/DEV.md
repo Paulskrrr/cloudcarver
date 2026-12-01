@@ -50,7 +50,8 @@ src/
   art/               palette, shared materials (+ Fresnel rim), sky, lighting,
                      rider, prop geometry, kicker lip trim
   camera/            spring-damped chase camera (sway, speed FOV, portrait framing)
-  fx/                carve ribbon, snow puffs, wind streaks
+  fx/                carve ribbon, snow puff pool (snowPuffs) + what spawns it
+                     (snowEffects), wind streaks
   input/             keyboard + touch
   ui/                HUD, start screen, best-distance storage
 ```
@@ -156,6 +157,8 @@ Deviations, on purpose:
 - **Sun direction** isn't specified beyond "low across the slope": ~34° from the right.
 - **Not in the spec palette:** trunk brown, board-base slate and visor navy (in
   `palette.js`, marked). Wind streaks were in the original brief, so they stay, toned down.
+- **Snow puffs** also appear on ollies, prop brushes and just after take-off, not only
+  on carves and landings (§5).
 - **Snow puffs** have a little cream emissive (0.35): small matte spheres are mostly
   seen from their shaded side and otherwise read as grey gravel.
 - Not yet built from the spec: rails, gates, mustard markers, ice patches (glossy),
@@ -235,6 +238,35 @@ median on an M-series Mac (was 1.1 ms before the map work). Ridden in the browse
 bend into a ledge passage (tree-lined track, bench rising), the overshoot line off the
 ledge (7.6 m above the track mid-flight), the rock wall from below, an 8 m step and a
 gorge.
+
+### Session 2c (2026-12-01): effects pass
+Only `src/fx/`, `game.js` wiring and pool sizes in `quality.js` changed.
+
+- **`snowPuffs.js` is now just the pool.** `spawn(x, floor, z, gx, gz, h, ...)`: each
+  puff carries the ground plane it started on and integrates its height above that
+  plane, so spray follows the slope and settles without heightfield calls. Per-puff
+  gravity, drag, squash and start delay; quick swell, then `1 - u^2` down to 0. Puffs
+  shrink out within 1.4-4.2 m of the camera. Live puffs are kept packed, so only they
+  are drawn (an idle pool costs no draw call). The welded icosphere has 42 vertices
+  (was 240) at the same 80 triangles.
+- **`snowEffects.js` decides what spawns** (list it before the pool in `visuals`):
+  carve spray off the active edge (|steer| x speed), ollie pop, a thin shed from the
+  board 0.22-0.75 s into any air, landing ring + billow scaled by `landImpact` and
+  airtime (cliffs), and a contact puff on `bumped`, with snow sliding off pines.
+- **Ground reaction:** looseness = `hf.groundDrag` mapped from groomed (0) to powder
+  (1) drag in `WORLD.grounds`, so retuning drag also retunes spray (and trail width).
+- **Coupling to watch:** events don't say what was bumped, so `findProp` reads
+  `Obstacles.colliders` / `colliderCount` (x, z, radius, topY; stride 4). A collider
+  standing over 2.3 m above the snow counts as a pine. Update it if that layout changes.
+- Carve ribbon: soft edges, eased head, narrowing tail. Wind streaks: feathered at both
+  ends, eased in over ~1 s, fewer of them.
+- Tiers: `particles` 160/400 -> 220/560, `puffDensity` 0.75/1, `streaks` 36/80 -> 28/60.
+
+`?q=low` at 844x390, scripted 90 s rides (seeds 23757 and 1234), before -> after: draw
+calls 42 max both; triangles avg ~101.7k -> ~96.7k, max 108.1k -> 102.4k; peak live
+puffs 90 of 220 (159 with full-lock slaloming and constant ollies, max 107.7k tris).
+All FX updates together ~0.004 ms/frame on an M-series Mac. Fill cost of the larger
+puffs on a real phone is not measured.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to

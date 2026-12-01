@@ -1,116 +1,133 @@
 // §5 snow puffs: instanced low-poly spheres (Icosahedron detail 1) from a fixed pool.
-// Spawned on hard carves, landings, ollies and prop bumps; they fly outward and scale
-// down to 0. Opaque and matte, so no blending cost.
+// This module is only the particle pool: motion and drawing. What spawns them, and
+// when, lives in snowEffects.js. Opaque and matte, so no blending cost.
+//
+// A puff moves relative to the snow under it: each one carries the ground plane it was
+// spawned on (floor height + two slopes) and integrates its height above that plane.
+// Spray then follows the 17 deg slope and settles on it without any heightfield calls.
+//
+// Live puffs are kept packed at the front of the pool (a dead one is overwritten by the
+// last live one), so only live puffs are drawn and an idle pool costs no draw call.
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clamp } from '../core/math.js';
+
+// Per-puff floats.
+const X = 0, Z = 1, FLOOR = 2, H = 3, VX = 4, VH = 5, VZ = 6, GX = 7, GZ = 8,
+  SIZE = 9, LIFE = 10, AGE = 11, GRAV = 12, DRAG = 13, SQUASH = 14;
+const STRIDE = 15;
+
+const POP = 0.07; // s to swell from half to full size
+const NEAR = 1.4; // m: puffs closer to the camera than this are not drawn...
+const NEAR_FULL = 4.2; // ...and reach full size here, so spray never blots out the view
 
 export class SnowPuffs {
-  constructor(scene, quality, mats) {
+  constructor(scene, quality, mats, camera) {
     const n = (this.n = quality.particles);
-    this.p = new Float32Array(n * 3);
-    this.v = new Float32Array(n * 3);
-    this.life = new Float32Array(n);
-    this.maxLife = new Float32Array(n).fill(1);
-    this.size = new Float32Array(n);
-    this.geometry = new THREE.IcosahedronGeometry(1, 1);
+    this.camera = camera;
+    this.d = new Float32Array(n * STRIDE);
+    // Welding the icosphere shares its normals (it is smooth shaded anyway): 42
+    // vertices to shade per puff instead of 240.
+    const ico = new THREE.IcosahedronGeometry(1, 1);
+    ico.deleteAttribute('uv');
+    this.geometry = mergeVertices(ico);
+    ico.dispose();
     this.mesh = new THREE.InstancedMesh(this.geometry, mats.puff, n);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = false;
     scene.add(this.mesh);
-    this.m = this.mesh.instanceMatrix.array;
-    this.next = 0;
-    this.carry = 0;
     this.reset();
   }
 
   reset() {
-    this.life.fill(0);
-    this.m.fill(0); // scale 0 = hidden
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.count = 0;
+    this.steal = 0; // next slot to overwrite when the pool is full
+    this.mesh.count = 0;
   }
 
-  spawn(x, y, z, vx, vy, vz, size, life) {
-    const i = this.next;
-    this.next = (i + 1) % this.n;
-    const o = i * 3;
-    this.p[o] = x; this.p[o + 1] = y; this.p[o + 2] = z;
-    this.v[o] = vx; this.v[o + 1] = vy; this.v[o + 2] = vz;
-    this.life[i] = this.maxLife[i] = life;
-    this.size[i] = size;
-  }
-
-  burst(ps, count, power) {
-    const p = ps.position;
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const s = power * (0.4 + Math.random() * 0.8);
-      this.spawn(
-        p.x, p.y + 0.15, p.z,
-        Math.cos(a) * s + ps.velocity.x * 0.3,
-        power * (0.4 + Math.random() * 0.6),
-        Math.sin(a) * s + ps.velocity.z * 0.3,
-        0.1 + Math.random() * 0.12,
-        0.5 + Math.random() * 0.4,
-      );
+  /**
+   * Start one puff at (x, floor + h, z), where `floor` is the snow height there and
+   * (gx, gz) its slope dy/dx, dy/dz. Velocity is relative to that plane (vh = away
+   * from the snow). `gravity` may be slightly negative for a soft rise. `delay` hides
+   * the puff for that long first. `squash` flattens it vertically (1 = round).
+   */
+  spawn(x, floor, z, gx, gz, h, vx, vh, vz, size, life, gravity, drag, squash = 1, delay = 0) {
+    let i;
+    if (this.count < this.n) i = this.count++;
+    else {
+      i = this.steal;
+      this.steal = (i + 1) % this.n;
     }
+    const d = this.d;
+    const o = i * STRIDE;
+    d[o + X] = x; d[o + Z] = z; d[o + FLOOR] = floor; d[o + H] = h;
+    d[o + VX] = vx; d[o + VH] = vh; d[o + VZ] = vz;
+    d[o + GX] = gx; d[o + GZ] = gz;
+    d[o + SIZE] = size; d[o + LIFE] = life; d[o + AGE] = -delay;
+    d[o + GRAV] = gravity; d[o + DRAG] = drag; d[o + SQUASH] = squash;
   }
 
-  update(dt, ps) {
-    const ev = ps.events;
-    if (ev.landed) this.burst(ps, Math.min(30, 8 + ev.landImpact * 2.5), 1.6 + ev.landImpact * 0.22);
-    if (ev.ollie) this.burst(ps, 6, 1.2);
-    if (ev.bumped && Math.random() < 0.3) this.burst(ps, 3, 1.5);
-
-    // Spray from the board edge on hard carves (§5: not on straight running).
-    if (ps.state === 'ride') {
-      const hard = Math.max(0, Math.abs(ps.steer) - 0.3) / 0.7;
-      this.carry += hard * ps.speedFrac * 70 * dt;
-      const side = ps.steer >= 0 ? -1 : 1; // spray to the outside of the turn
-      const cx = Math.cos(ps.heading), cz = Math.sin(ps.heading);
-      const fx = Math.sin(ps.heading), fz = -Math.cos(ps.heading);
-      while (this.carry >= 1) {
-        this.carry -= 1;
-        const sp = 1.5 + Math.random() * 2.5;
-        this.spawn(
-          ps.position.x - fx * 0.5 + side * cx * 0.2,
-          ps.position.y + 0.1,
-          ps.position.z - fz * 0.5 + side * cz * 0.2,
-          ps.velocity.x * 0.55 + side * cx * sp + (Math.random() - 0.5),
-          0.8 + Math.random() * 1.6,
-          ps.velocity.z * 0.55 + side * cz * sp + (Math.random() - 0.5),
-          0.06 + Math.random() * 0.1,
-          0.35 + Math.random() * 0.3,
-        );
-      }
-    } else this.carry = 0;
-
-    // Integrate and write instance matrices directly (uniform scale + translation).
-    const drag = Math.exp(-2.5 * dt);
-    const m = this.m;
-    let last = -1;
-    for (let i = 0; i < this.n; i++) {
-      const e = i * 16;
-      if (this.life[i] <= 0) {
-        if (m[e] !== 0) { m[e] = m[e + 5] = m[e + 10] = 0; }
+  update(dt) {
+    const d = this.d;
+    const m = this.mesh.instanceMatrix.array;
+    const cam = this.camera.position;
+    let i = 0;
+    while (i < this.count) {
+      const o = i * STRIDE;
+      const age = (d[o + AGE] += dt);
+      const life = d[o + LIFE];
+      if (age >= life) {
+        // Retire: move the last live puff into this slot and look at it next.
+        const last = --this.count;
+        if (i !== last) d.copyWithin(o, last * STRIDE, last * STRIDE + STRIDE);
         continue;
       }
-      this.life[i] -= dt;
-      const o = i * 3;
-      this.v[o] *= drag; this.v[o + 2] *= drag;
-      this.v[o + 1] = this.v[o + 1] * drag - 4 * dt;
-      this.p[o] += this.v[o] * dt;
-      this.p[o + 1] += this.v[o + 1] * dt;
-      this.p[o + 2] += this.v[o + 2] * dt;
-      const t = Math.max(this.life[i], 0) / this.maxLife[i]; // 1 -> 0
-      const s = this.size[i] * Math.sqrt(t); // shrink smoothly to 0
+      let s = 0;
+      if (age > 0) {
+        const keep = Math.exp(-d[o + DRAG] * dt);
+        d[o + VX] *= keep;
+        d[o + VZ] *= keep;
+        d[o + VH] = d[o + VH] * keep - d[o + GRAV] * dt;
+        const dx = d[o + VX] * dt;
+        const dz = d[o + VZ] * dt;
+        d[o + X] += dx;
+        d[o + Z] += dz;
+        d[o + FLOOR] += d[o + GX] * dx + d[o + GZ] * dz;
+        d[o + H] += d[o + VH] * dt;
+
+        // Scale: quick swell, then ease smoothly all the way down to 0 (§5).
+        const u = age / life;
+        const swell = age < POP ? 0.5 + (0.5 * age) / POP : 1;
+        s = d[o + SIZE] * swell * (1 - u * u);
+
+        // Settle on the snow: rest half sunk, and slide to a stop.
+        // (A little proud of the plane: the drawn mesh is coarser than the real surface.)
+        const rest = 0.05 + s * 0.4;
+        if (d[o + H] < rest && d[o + VH] <= 0) {
+          d[o + H] = rest;
+          d[o + VH] = 0;
+          const grip = Math.exp(-6 * dt);
+          d[o + VX] *= grip;
+          d[o + VZ] *= grip;
+        }
+      }
+      const x = d[o + X];
+      const y = d[o + FLOOR] + d[o + H];
+      const z = d[o + Z];
+      const near = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
+      s *= clamp((near - NEAR) / (NEAR_FULL - NEAR), 0, 1);
+
+      // Instance matrix written directly (scale + translation).
+      const e = i * 16;
       m[e] = s; m[e + 1] = 0; m[e + 2] = 0; m[e + 3] = 0;
-      m[e + 4] = 0; m[e + 5] = s; m[e + 6] = 0; m[e + 7] = 0;
+      m[e + 4] = 0; m[e + 5] = s * d[o + SQUASH]; m[e + 6] = 0; m[e + 7] = 0;
       m[e + 8] = 0; m[e + 9] = 0; m[e + 10] = s; m[e + 11] = 0;
-      m[e + 12] = this.p[o]; m[e + 13] = this.p[o + 1]; m[e + 14] = this.p[o + 2]; m[e + 15] = 1;
-      last = i;
+      m[e + 12] = x; m[e + 13] = y; m[e + 14] = z; m[e + 15] = 1;
+      i++;
     }
-    this.mesh.count = last + 1; // don't draw the idle tail of the pool
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = this.count;
+    if (this.count) this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {
