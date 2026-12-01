@@ -1,6 +1,7 @@
 // §5 dynamic camera: spring-damped third-person follow with a subtle horizontal sway
 // into the carve and a gentle FOV expansion (up to +8 deg) with speed. Never dips under
-// the snow, and frames portrait screens with a minimum horizontal FOV.
+// the snow, and keeps the horizontal FOV between CAMERA.minHFov and maxHFov so wide
+// landscape phones don't go fisheye and narrow windows don't tunnel.
 import * as THREE from 'three';
 import { CAMERA } from '../config.js';
 import { clamp, damp, dampAngle } from '../core/math.js';
@@ -28,11 +29,12 @@ export class ChaseCamera {
     this._target = new THREE.Vector3();
   }
 
-  /** Aspect-aware framing: keep a minimum horizontal FOV on portrait screens. */
+  /** Aspect-aware framing: clamp the horizontal FOV into [minHFov, maxHFov]. */
   setAspect(aspect) {
     const rad = Math.PI / 180;
-    const vForH = (2 * Math.atan(Math.tan((CAMERA.minHFov * rad) / 2) / aspect)) / rad;
-    this.baseFov = clamp(Math.max(CAMERA.fovBase, vForH), CAMERA.fovBase, CAMERA.maxFov - CAMERA.fovBoost);
+    const vForH = (hDeg) => (2 * Math.atan(Math.tan((hDeg * rad) / 2) / aspect)) / rad;
+    const v = Math.min(Math.max(CAMERA.fovBase, vForH(CAMERA.minHFov)), vForH(CAMERA.maxHFov));
+    this.baseFov = clamp(v, 30, CAMERA.maxFov - CAMERA.fovBoost);
     this.lift = aspect < 1 ? CAMERA.portraitLift * (1 - aspect) : 0;
   }
 

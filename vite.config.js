@@ -22,7 +22,7 @@ export default defineConfig({
         scope: '/',
         display: 'fullscreen',
         display_override: ['fullscreen', 'standalone'],
-        orientation: 'any',
+        orientation: 'landscape', // phones play in landscape only (see docs/DEV.md)
         background_color: '#FBD1B7',
         theme_color: '#FBD1B7',
         icons: [

@@ -10,6 +10,9 @@ a steady 60 fps on mid-range phones.
 
 ## Controls
 
+On phones, Cloudcarver is played in **landscape**. Holding the phone upright shows a
+prompt to turn it sideways and pauses the ride.
+
 | Action            | Desktop                 | Touch                                         |
 | ----------------- | ----------------------- | --------------------------------------------- |
 | Steer / carve     | `A` / `D` or `←` / `→`  | Drag left/right anywhere (relative to touch start) |
@@ -29,7 +32,8 @@ npm run dev
 ```
 
 Vite prints a `Local` and a `Network` URL. Open the `Network` URL on a phone on
-the same Wi-Fi to play there. (The service worker is not active in dev mode.)
+the same Wi-Fi and hold it in landscape to play. (The service worker is not active
+in dev mode.)
 
 Useful URL flags:
 

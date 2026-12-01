@@ -55,10 +55,27 @@ function adapt(dt) {
   }
 }
 
+// Phones are landscape-only. While a touch device is held in portrait, the rotate
+// prompt is up (CSS) and the ride is paused; taps made meanwhile are dropped.
+const portrait = matchMedia('(orientation: portrait) and (pointer: coarse)');
+
+// Android can lock orientation, but only in fullscreen and from a user gesture: try once
+// on the first tap. iOS has no lock API (the rotate prompt covers it); errors are ignored.
+function tryLandscapeLock() {
+  if (!matchMedia('(pointer: coarse)').matches || !document.fullscreenEnabled) return;
+  if (document.fullscreenElement || !screen.orientation || !screen.orientation.lock) return;
+  document.documentElement
+    .requestFullscreen({ navigationUI: 'hide' })
+    .then(() => screen.orientation.lock('landscape'))
+    .catch(() => {});
+}
+canvas.addEventListener('pointerup', tryLandscapeLock, { once: true });
+
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
-  game.update(dt);
+  if (portrait.matches) input.consumeAction();
+  else game.update(dt);
   renderer.render(game.scene, game.camera);
   adapt(dt);
   if (debug) {

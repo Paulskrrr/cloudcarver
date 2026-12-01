@@ -13,6 +13,18 @@ renamed to Cloudcarver in session 1c. The best score moved from the localStorage
 - **Art:** [docs/ART_STYLE.md](ART_STYLE.md) (Astroneer-like pastel, matte PBR,
   smooth sculpted low-poly). All colours live in `src/art/palette.js`.
 - **60 fps on a mid-range phone** via quality tiers (`src/quality.js`).
+- **Phones play in landscape only.** Design, layout and performance budgets assume a
+  wide landscape screen (~2.2:1). Portrait is not a supported way to play on a phone:
+  - Manifest `orientation: landscape` locks installed PWAs on Android.
+  - In an Android browser tab, the first tap requests fullscreen and calls
+    `screen.orientation.lock('landscape')` (browsers only allow it in fullscreen,
+    from a user gesture).
+  - iOS has no orientation lock (Safari or home-screen app), so a portrait touch
+    screen shows a "Turn your phone sideways" prompt (`#rotate`, CSS media query) and
+    `main.js` pauses the ride and drops taps until the phone is turned.
+  - The camera caps the horizontal FOV at 92° (`CAMERA.maxHFov`) so wide phones don't
+    go fisheye; the portrait framing code only serves narrow desktop windows.
+  - Any new UI must fit a ~390 px tall landscape viewport inside the safe areas.
 
 ## Architecture
 
@@ -107,6 +119,13 @@ Fixed: the kicker-lip trim pool used `-1` as its "empty slot" marker, which is a
 the first real cell index at the start of a run, so one slot kept its identity matrix
 and drew a stray cyan capsule at the start point. Now uses a non-reachable sentinel
 and zero-scales every slot at construction.
+
+### Session 1d (2026-12-01): landscape-only on phones
+Manifest locked to landscape, rotate prompt + pause in portrait, Android fullscreen
+orientation lock on first tap, horizontal FOV cap for wide screens. Checked in an
+emulated 375x812 portrait phone (prompt shown, ride paused, tap dropped) and an
+844x390 landscape phone (hFOV 92°, title fits, 41 draw calls, ~104k triangles).
+Not verifiable in the emulator: the Android fullscreen/lock path and iOS behaviour.
 
 ### Not verified
 - **Real-phone frame rate.** Still the top open item: switching from Lambert to

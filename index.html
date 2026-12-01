@@ -36,6 +36,16 @@
       </div>
     </div>
 
+    <!-- Phones are landscape-only. iOS can't lock orientation, so portrait gets this prompt
+         (shown by CSS, and main.js pauses the ride while it's up). -->
+    <div id="rotate" class="screen">
+      <div class="panel">
+        <div class="phone" aria-hidden="true"></div>
+        <div class="cta-static">Turn your phone sideways</div>
+        <div class="hint">Cloudcarver plays in landscape</div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

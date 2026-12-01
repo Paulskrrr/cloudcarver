@@ -154,6 +154,45 @@ body {
   margin-top: 8px;
 }
 
+/* Landscape-only on phones: portrait shows the rotate prompt above everything. */
+#rotate {
+  display: none;
+  z-index: 10;
+  background: rgba(251, 209, 183, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate {
+    display: flex;
+  }
+}
+
+.cta-static {
+  margin-top: 16px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.phone {
+  width: 34px;
+  height: 58px;
+  margin: 4px auto 0;
+  border: 4px solid var(--ink);
+  border-radius: 9px;
+  animation: turn 2.4s ease-in-out infinite;
+}
+
+@keyframes turn {
+  0%, 25% {
+    transform: rotate(0deg);
+  }
+  55%, 100% {
+    transform: rotate(-90deg);
+  }
+}
+
 @keyframes pulse {
   50% {
     opacity: 0.45;

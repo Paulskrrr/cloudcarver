@@ -49,9 +49,13 @@ export const WORLD = {
 
 export const CAMERA = {
   fovBase: 62, // vertical FOV on landscape screens
-  minHFov: 60, // portrait: widen the vertical FOV until at least this much is visible horizontally
+  // Aspect-aware framing. Phones play in landscape (~2.2:1), where a fixed vertical FOV
+  // would show ~105 deg horizontally (fisheye): maxHFov narrows the vertical FOV there.
+  // minHFov / portraitLift only matter for narrow desktop windows.
+  minHFov: 60,
+  maxHFov: 92,
   maxFov: 100,
-  portraitLift: 1.6, // extra camera height on a tall portrait screen (sees more slope, less sky)
+  portraitLift: 1.6,
   fovBoost: 8, // §5: +5..8 deg at speed
   springK: 38, // follow spring stiffness
   springZeta: 0.85, // slightly under-damped: soft and alive
